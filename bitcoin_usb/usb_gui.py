@@ -410,7 +410,12 @@ class USBGui(QObject):
             selected_device = self.get_device(firmware_only=True)
             if selected_device is None:
                 return False
-            return show_firmware_dialog(parent, self.loop_in_thread, selected_device)
+            return show_firmware_dialog(
+                parent,
+                self.loop_in_thread,
+                selected_device,
+                run_in_worker=self._should_run_in_worker(selected_device),
+            )
         finally:
             self.signal_end_hwi_blocker.emit()
 
