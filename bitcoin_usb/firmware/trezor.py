@@ -4,19 +4,24 @@ Use the official automatic upgrade command; never request manual bootloader entr
 """
 
 import json
+import logging
 from contextlib import contextmanager
 
 from trezorlib import device, firmware, messages
 from trezorlib.cli import firmware as cli
 from trezorlib.models import USBID_TREZOR_CORE, USBID_TREZOR_CORE_BOOTLOADER
-from trezorlib.transport import all_transports
+from trezorlib.transport import TransportException, all_transports
 from trezorlib.transport.webusb import WebUsbTransport
+from usb1 import USBErrorIO, USBErrorNoDevice, USBErrorPipe, USBErrorTimeout
 
 from bitcoin_usb.trezor_thp import TrezorThpClient
 
 from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, version
 
+logger = logging.getLogger(__name__)
+
 HOST = "data.trezor.io"
+RESTART_ERRORS = (TransportException, USBErrorIO, USBErrorNoDevice, USBErrorPipe, USBErrorTimeout)
 
 
 def _paths():
@@ -151,42 +156,61 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 "Automatic Trezor bootloader entry was not confirmed. Use Trezor Suite to check the device."
             ) from exc
 
-        with _client(path) as client:
-            if not client.features.bootloader_mode:
-                raise RuntimeError("Automatic Trezor bootloader entry failed. Use Trezor Suite.")
-            boot_model, boot_version, boot_current, unit_btc = _snapshot(client)
-            if boot_model != model or boot_current != current or (unit_btc and not bitcoin_only):
-                raise RuntimeError("Trezor model, edition or installed version changed after preparation.")
-            if tuple(release.get("min_bootloader_version", [])) > boot_version:
-                raise RuntimeError("Intermediate bootloader update required; use Trezor Suite.")
-            onev2 = cli._is_bootloader_onev2(client)
-            cli.check_device_match(image, client.model, onev2)
-            payload = cli.extract_embedded_fw(data, onev2)
-            sent = 0
+        flash_started = False
+        try:
+            with _client(path) as client:
+                if not client.features.bootloader_mode:
+                    raise RuntimeError("Automatic Trezor bootloader entry failed. Use Trezor Suite.")
+                boot_model, boot_version, boot_current, unit_btc = _snapshot(client)
+                if boot_model != model or boot_current != current or (unit_btc and not bitcoin_only):
+                    raise RuntimeError(
+                        "Trezor model, edition or installed version changed after preparation."
+                    )
+                if tuple(release.get("min_bootloader_version", [])) > boot_version:
+                    raise RuntimeError("Intermediate bootloader update required; use Trezor Suite.")
+                onev2 = cli._is_bootloader_onev2(client)
+                cli.check_device_match(image, client.model, onev2)
+                payload = cli.extract_embedded_fw(data, onev2)
+                sent = 0
 
-            def uploaded(count: int) -> None:
-                nonlocal sent
-                sent += count
-                report("Uploading signed Trezor firmware", min(99, sent * 100 // len(payload)))
+                def uploaded(count: int) -> None:
+                    nonlocal sent
+                    sent += count
+                    report("Uploading signed Trezor firmware", min(99, sent * 100 // len(payload)))
 
-            report("Installing signed Trezor firmware", None)
-            firmware.update(client.get_session(passphrase=None), payload, uploaded)
+                report("Installing signed Trezor firmware", None)
+                session = client.get_session(passphrase=None)
+                flash_started = True
+                firmware.update(session, payload, uploaded)
+        except RESTART_ERRORS as exc:
+            if not flash_started:
+                raise
+            # The device can reboot before the final upload reply reaches us.
+            # Do not retry the upload or assume success: verify the running firmware.
+            logger.warning("Trezor USB connection lost during firmware upload: %s", exc)
         report("Waiting for Trezor to restart and verify its firmware", None)
 
         def normal_probe():
-            return _usb_mode_path(path, USBID_TREZOR_CORE)
+            try:
+                if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
+                    return None
+                # USB enumeration can finish before the device accepts requests.
+                with _client(path) as client:
+                    return client.features.device_id, _installed(client)
+            except RESTART_ERRORS as exc:
+                logger.debug("Trezor not ready after restart: %s", exc)
+                return None
 
         try:
-            poll(normal_probe, "automatic Trezor restart", timeout=90)
+            verified_id, installed = poll(normal_probe, "automatic Trezor restart", timeout=90)
         except RuntimeError as exc:
             raise RuntimeError(
                 "Trezor restart was not confirmed. Check the device with Trezor Suite."
             ) from exc
-        with _client(path) as client:
-            if client.features.device_id != device_id:
-                raise RuntimeError("Trezor identity changed after update.")
-            if _installed(client) != (model, target, bitcoin_only):
-                raise RuntimeError("Trezor reported an unexpected model or firmware version.")
+        if verified_id != device_id:
+            raise RuntimeError("Trezor identity changed after update.")
+        if installed != (model, target, bitcoin_only):
+            raise RuntimeError("Trezor reported an unexpected model or firmware version.")
 
     edition = "Bitcoin-only" if bitcoin_only else "Universal"
     return UpdatePlan(
