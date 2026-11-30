@@ -142,3 +142,79 @@ def test_usb_mode_detection_does_not_open_device(monkeypatch):
     assert trezor._usb_mode_path(path, trezor.USBID_TREZOR_CORE) == path
     connect.assert_not_called()
     transport.open.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [trezor.USBErrorIO, trezor.USBErrorNoDevice, trezor.TransportException])
+def test_upload_disconnect_is_verified_after_reboot(upgrade, error):
+    plan = trezor.prepare(upgrade.path, Mock())
+    flash = trezor.firmware.update.side_effect
+
+    def flash_and_disconnect(*args, **kwargs):
+        flash(*args, **kwargs)
+        raise error()
+
+    trezor.firmware.update.side_effect = flash_and_disconnect
+    plan.install(Mock())
+
+    trezor.firmware.update.assert_called_once()
+    assert upgrade.active[-1] is upgrade.updated
+
+
+def test_reconnect_retries_transient_usb_error(upgrade, monkeypatch):
+    plan = trezor.prepare(upgrade.path, Mock())
+    connect = trezor._client
+    attempts = 0
+
+    @contextmanager
+    def reconnect(path):
+        nonlocal attempts
+        if upgrade.active[-1] is upgrade.bootloader:
+            attempts += 1
+            if attempts == 1:
+                raise trezor.USBErrorIO()
+        with connect(path) as client:
+            yield client
+
+    monkeypatch.setattr(trezor, "_client", reconnect)
+    plan.install(Mock())
+
+    assert attempts == 2
+    assert upgrade.active[-1] is upgrade.updated
+    trezor.firmware.update.assert_called_once()
+
+
+@pytest.mark.parametrize("wrong_identity", [False, True])
+def test_upload_disconnect_does_not_hide_failed_verification(upgrade, wrong_identity):
+    plan = trezor.prepare(upgrade.path, Mock())
+    flash = trezor.firmware.update.side_effect
+    if wrong_identity:
+        upgrade.updated.features = SimpleNamespace(bootloader_mode=False, device_id="other-device")
+        expected_error = "identity changed"
+    else:
+        upgrade.updated.version = upgrade.current.version
+        expected_error = "unexpected model or firmware version"
+
+    def flash_and_disconnect(*args, **kwargs):
+        flash(*args, **kwargs)
+        raise trezor.USBErrorIO()
+
+    trezor.firmware.update.side_effect = flash_and_disconnect
+    with pytest.raises(RuntimeError, match=expected_error):
+        plan.install(Mock())
+    trezor.firmware.update.assert_called_once()
+
+
+def test_non_transport_failure_is_not_ignored(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    trezor.firmware.update.side_effect = ValueError("rejected firmware")
+    with pytest.raises(ValueError, match="rejected firmware"):
+        plan.install(Mock())
+    trezor.firmware.update.assert_called_once()
+
+
+def test_usb_error_before_upload_is_not_ignored(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    upgrade.bootloader.get_session.side_effect = trezor.USBErrorIO()
+    with pytest.raises(trezor.USBErrorIO):
+        plan.install(Mock())
+    trezor.firmware.update.assert_not_called()
