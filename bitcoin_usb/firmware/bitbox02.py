@@ -12,19 +12,20 @@ import hid
 from hwilib.devices.bitbox02 import Bitbox02Client
 from hwilib.devices.bitbox02_lib.bitbox02 import bootloader as bl
 from hwilib.devices.bitbox02_lib.communication import devices, u2fhid
+from hwilib.devices.bitbox02_lib.communication.devices import DeviceInfo
 
 from bitcoin_usb.device import DialogNoiseConfig
 
 from .core import Progress, UpdatePlan, one, poll, read_image, require_upgrade
 
 
-def _normal_device():
+def _normal_device() -> DeviceInfo:
     if devices.get_any_bitbox02_bootloaders():
         raise RuntimeError("Disconnect all BitBox bootloader devices before starting an upgrade.")
     return one(devices.get_any_bitbox02s(), "normal-mode BitBox02")
 
 
-def _version(info):
+def _version(info) -> str:
     return str(devices.parse_device_version(info["serial_number"]))
 
 
@@ -107,7 +108,7 @@ def prepare(path: Path, digest: str, target: str, progress: Progress) -> UpdateP
             transport.close()
             raise
 
-        def normal_probe():
+        def normal_probe() -> tuple[str, str] | None:
             candidates = devices.get_any_bitbox02s()
             if len(candidates) > 1:
                 raise RuntimeError("Multiple BitBox devices detected during verification.")
