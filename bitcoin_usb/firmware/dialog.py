@@ -56,7 +56,7 @@ class FirmwareProgress(QDialog):
         event.ignore()
 
 
-def _run(parent, loop_in_thread, operation):
+def _run(parent, loop_in_thread, operation, run_in_worker: bool):
     dialog = FirmwareProgress(parent)
     dialog.show()
     QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
@@ -69,8 +69,7 @@ def _run(parent, loop_in_thread, operation):
             raise RuntimeError(f"Firmware vendor library stopped (exit {exc.code}).") from exc
 
     try:
-        # Match USBGui's macOS USB threading policy.
-        if platform.system() == "Darwin":
+        if not run_in_worker:
             return task()
         return run_device_task(loop_in_thread, task)
     finally:
@@ -78,7 +77,9 @@ def _run(parent, loop_in_thread, operation):
         dialog.deleteLater()
 
 
-def show_firmware_dialog(parent, loop_in_thread, selected_device: dict[str, Any]) -> bool:
+def show_firmware_dialog(
+    parent, loop_in_thread, selected_device: dict[str, Any], *, run_in_worker: bool
+) -> bool:
     def tr(text: str) -> str:
         return QCoreApplication.translate("FirmwareDialog", text)
 
@@ -94,7 +95,7 @@ def show_firmware_dialog(parent, loop_in_thread, selected_device: dict[str, Any]
         path = selected_device["path"]
         if not isinstance(path, str) or not path:
             raise ValueError(tr("The selected device has no USB path."))
-        plan = _run(parent, loop_in_thread, partial(UPDATERS[vendor], path))
+        plan = _run(parent, loop_in_thread, partial(UPDATERS[vendor], path), run_in_worker)
         if plan is None:
             raise RuntimeError("Firmware preparation did not return an update plan.")
         if (
@@ -122,7 +123,7 @@ def show_firmware_dialog(parent, loop_in_thread, selected_device: dict[str, Any]
             plan.install(report)
             return True
 
-        if _run(parent, loop_in_thread, install) is not True:
+        if _run(parent, loop_in_thread, install, run_in_worker) is not True:
             raise RuntimeError("Firmware installation was not confirmed.")
         QMessageBox.information(
             parent, title, tr("Installed firmware version verified: {version}").format(version=plan.target)

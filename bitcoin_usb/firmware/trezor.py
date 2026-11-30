@@ -7,9 +7,10 @@ import json
 from contextlib import contextmanager
 
 from trezorlib import firmware
-from trezorlib.cli import TrezorConnection
 from trezorlib.cli import firmware as cli
 from trezorlib.transport import all_transports
+
+from bitcoin_usb.trezor_thp import TrezorThpClient
 
 from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, version
 
@@ -27,9 +28,11 @@ def _paths():
 
 @contextmanager
 def _client(path):
-    connection = TrezorConnection(path=path, script=False, app_name="bitcoin-usb")
+    connection = TrezorThpClient(path=path)
     try:
-        yield connection.get_client()
+        # Share Qt pairing/PIN callbacks and cached THP credentials with signing.
+        connection.refresh_features()
+        yield connection.client
     finally:
         connection.close()
 
