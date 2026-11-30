@@ -1,12 +1,13 @@
-"""BitBox02: local vendor-signed image, verified digest, USB bootloader.
+"""BitBox02: latest official signed release, USB bootloader.
 
 The BitBox bootloader verifies manufacturer signatures on device. The host
-checks the container, edition, and user-supplied authenticated SHA-256 before
+checks the container, edition and official GitHub release asset digest before
 allowing an erase. Nova radio firmware and recovery are not handled here.
 """
 
+import json
+import re
 import struct
-from pathlib import Path
 
 import hid
 from hwilib.devices.bitbox02 import Bitbox02Client
@@ -16,7 +17,38 @@ from hwilib.devices.bitbox02_lib.communication.devices import DeviceInfo
 
 from bitcoin_usb.device import DialogNoiseConfig
 
-from .core import Progress, UpdatePlan, one, poll, read_image, require_upgrade
+from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, verify_sha256, version
+
+RELEASE_REPOSITORY = "BitBoxSwiss/bitbox02-firmware"
+RELEASES_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases?per_page=100"
+ASSET_HOSTS = ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
+
+
+def _select_release(releases, edition: str) -> tuple[str, str, str]:
+    candidates = []
+    for release in releases:
+        if release.get("draft") or release.get("prerelease"):
+            continue
+        tag = release.get("tag_name", "")
+        match = re.fullmatch(r"firmware/v([0-9]+\.[0-9]+\.[0-9]+)", tag)
+        if not match:
+            continue
+        target = match.group(1)
+        name = f"firmware-bitbox02-{edition}.v{target}.signed.bin"
+        url = f"https://github.com/{RELEASE_REPOSITORY}/releases/download/{tag}/{name}"
+        for asset in release.get("assets", []):
+            if asset.get("name") == name:
+                candidates.append((version(target), target, url, asset.get("digest")))
+    if not candidates:
+        raise RuntimeError("No official stable BitBox02 firmware release found for this edition.")
+
+    def release_version(candidate):
+        return candidate[0]
+
+    _, target, url, digest = max(candidates, key=release_version)
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+        raise ValueError("Latest BitBox02 release has no valid SHA-256 asset digest.")
+    return target, url, digest.removeprefix("sha256:")
 
 
 def _normal_device() -> DeviceInfo:
@@ -29,22 +61,26 @@ def _version(info) -> str:
     return str(devices.parse_device_version(info["serial_number"]))
 
 
-def prepare(path: Path, digest: str, target: str, progress: Progress) -> UpdatePlan:
+def prepare(path: str, progress: Progress) -> UpdatePlan:
     info = _normal_device()
+    if info["path"].decode() != path:
+        raise RuntimeError("Selected BitBox02 USB path is no longer available.")
     product = info["product_string"]
     editions = {
-        devices.BITBOX02BTC: (devices.BB02BTC_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_BTCONLY),
-        devices.BITBOX02MULTI: (devices.BB02MULTI_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_MULTI),
+        devices.BITBOX02BTC: (devices.BB02BTC_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_BTCONLY, "btconly"),
+        devices.BITBOX02MULTI: (devices.BB02MULTI_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_MULTI, "multi"),
     }
     if product not in editions:
-        raise ValueError(
-            "Only original BitBox02 Bitcoin-only and Multi editions are supported in this patch."
-        )
-    expected_boot, expected_magic = editions[product]
+        raise ValueError("Only original BitBox02 Bitcoin-only and Multi editions are supported.")
+    expected_boot, expected_magic, edition = editions[product]
     current = _version(info)
+    progress("Downloading official BitBox02 release metadata", None)
+    releases = json.loads(download(RELEASES_URL, "api.github.com"))
+    target, url, digest = _select_release(releases, edition)
     require_upgrade(current, target)
-    progress("Checking local BitBox02 signed firmware container", None)
-    data = read_image(path, digest)
+    progress("Downloading signed BitBox02 firmware", None)
+    data = download(url, "github.com", redirect_hosts=ASSET_HOSTS)
+    verify_sha256(data, digest)
     magic, sigdata, payload = bl.parse_signed_firmware(data)
     if magic != expected_magic:
         raise ValueError("BitBox02 firmware edition mismatch.")
@@ -95,13 +131,12 @@ def prepare(path: Path, digest: str, target: str, progress: Progress) -> UpdateP
             old_firmware, old_signing = boot.versions()
             if firmware_version < old_firmware or signing_version < old_signing:
                 raise ValueError("BitBox02 firmware/signing-key counter downgrade rejected.")
+
+            def uploaded(fraction: float) -> None:
+                report("Uploading signed BitBox02 firmware", min(99, int(fraction * 100)))
+
             report("Uploading signed BitBox02 firmware", 0)
-            boot.flash_signed_firmware(
-                data,
-                progress_callback=lambda n: report(
-                    "Uploading signed BitBox02 firmware", min(99, int(n * 100))
-                ),
-            )
+            boot.flash_signed_firmware(data, progress_callback=uploaded)
             report("Waiting for BitBox02 reboot", None)
             boot.reboot()  # closes transport on success
         except BaseException:
@@ -122,5 +157,9 @@ def prepare(path: Path, digest: str, target: str, progress: Progress) -> UpdateP
             raise RuntimeError("BitBox02 reported an unexpected edition or firmware version.")
 
     return UpdatePlan(
-        product, current, target, "Supplied SHA-256; device-side signature verification", install
+        product,
+        current,
+        target,
+        "Official release asset SHA-256; device-side signature verification",
+        install,
     )

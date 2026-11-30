@@ -1,13 +1,12 @@
-"""Opt-in Qt firmware update workflow, separate from ordinary device selection."""
+"""Opt-in Qt firmware update workflow for an already selected USB device."""
 
 import platform
-from pathlib import Path
+from functools import partial
+from typing import Any
 
 from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
-    QFileDialog,
-    QInputDialog,
     QLabel,
     QMessageBox,
     QProgressBar,
@@ -17,7 +16,9 @@ from PyQt6.QtWidgets import (
 from bitcoin_usb.util import run_device_task
 
 from . import bitbox02, jade, trezor
-from .core import exclusive
+from .core import FirmwareUpToDate, exclusive
+
+UPDATERS = {"trezor": trezor.prepare, "jade": jade.prepare, "bitbox02": bitbox02.prepare}
 
 
 class FirmwareProgress(QDialog):
@@ -62,7 +63,7 @@ def _run(parent, loop_in_thread, operation):
 
     def task():
         try:
-            return exclusive(lambda: operation(dialog.changed.emit))
+            return exclusive(partial(operation, dialog.changed.emit))
         except SystemExit as exc:
             # trezorlib CLI helper functions may terminate on invalid metadata.
             raise RuntimeError(f"Firmware vendor library stopped (exit {exc.code}).") from exc
@@ -77,78 +78,23 @@ def _run(parent, loop_in_thread, operation):
         dialog.deleteLater()
 
 
-def show_firmware_dialog(parent, loop_in_thread) -> bool:
+def show_firmware_dialog(parent, loop_in_thread, selected_device: dict[str, Any]) -> bool:
     def tr(text: str) -> str:
         return QCoreApplication.translate("FirmwareDialog", text)
 
     title = tr("Hardware wallet firmware")
-    vendors = ["Trezor", "Blockstream Jade", "BitBox02"]
-    vendor, ok = QInputDialog.getItem(parent, title, tr("Select manufacturer (USB only):"), vendors, 0, False)
-    if not ok:
-        return False
-    if (
-        QMessageBox.warning(
-            parent,
-            title,
-            tr(
-                "Use a test device first. Make sure your recovery backup is correct. "
-                "Close other wallet applications and disconnect all other hardware wallets. "
-                "Keep only the intended device connected throughout the entire update. "
-                "Never unplug it while firmware is being written. Continue?"
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        != QMessageBox.StandardButton.Yes
-    ):
-        return False
-
     try:
-        if vendor == "Trezor":
-            edition, ok = QInputDialog.getItem(
-                parent,
-                title,
-                tr(
-                    "Enter Trezor bootloader mode following the official instructions. "
-                    "Select the same firmware edition as currently installed:"
-                ),
-                [tr("Bitcoin-only"), tr("Universal")],
-                0,
-                False,
-            )
-            if not ok:
-                return False
-            plan = _run(
-                parent, loop_in_thread, lambda report: trezor.prepare(edition == tr("Bitcoin-only"), report)
-            )
-        elif vendor == "Blockstream Jade":
-            plan = _run(parent, loop_in_thread, jade.prepare)
-        else:
-            QMessageBox.information(
-                parent,
-                title,
-                tr(
-                    "Download the correct signed BitBox02 firmware from the official vendor. "
-                    "Obtain its SHA-256 from authenticated release information and verify the release version. "
-                    "Connect BitBox02 in normal mode. Nova is not supported by this updater."
-                ),
-            )
-            filename, _ = QFileDialog.getOpenFileName(parent, title, "", "Firmware (*.bin);;All files (*)")
-            if not filename:
-                return False
-            digest, ok = QInputDialog.getText(
-                parent, title, tr("Authenticated SHA-256 of the signed firmware:")
-            )
-            if not ok:
-                return False
-            target, ok = QInputDialog.getText(parent, title, tr("Target firmware version (e.g. 9.24.0):"))
-            if not ok:
-                return False
-            plan = _run(
-                parent,
-                loop_in_thread,
-                lambda report: bitbox02.prepare(Path(filename), digest.strip(), target.strip(), report),
-            )
+        vendor = selected_device.get("type")
+        if (
+            not isinstance(vendor, str)
+            or vendor not in UPDATERS
+            or selected_device.get("transport", "usb") != "usb"
+        ):
+            raise ValueError(tr("Firmware updates are not supported for this device or transport."))
+        path = selected_device["path"]
+        if not isinstance(path, str) or not path:
+            raise ValueError(tr("The selected device has no USB path."))
+        plan = _run(parent, loop_in_thread, partial(UPDATERS[vendor], path))
         if plan is None:
             raise RuntimeError("Firmware preparation did not return an update plan.")
         if (
@@ -156,8 +102,12 @@ def show_firmware_dialog(parent, loop_in_thread) -> bool:
                 parent,
                 title,
                 tr(
-                    "Device: {model}\nCurrent firmware: {current}\nTarget firmware: {target}\n"
-                    "Verification: {verification}\n\nInstall now? Do not disconnect during flashing."
+                    "Device: {model}\nCurrent firmware: {current}\nLatest firmware: {target}\n"
+                    "Verification: {verification}\n\n"
+                    "Experimental feature: use a test device first. Make sure your recovery backup is correct. "
+                    "Close other wallet applications and "
+                    "disconnect all other hardware wallets. Keep only the selected device connected. "
+                    "Do not unplug it during flashing.\n\nUpgrade now?"
                 ).format(
                     model=plan.model, current=plan.current, target=plan.target, verification=plan.verification
                 ),
@@ -178,6 +128,15 @@ def show_firmware_dialog(parent, loop_in_thread) -> bool:
             parent, title, tr("Installed firmware version verified: {version}").format(version=plan.target)
         )
         return True
+    except FirmwareUpToDate as exc:
+        QMessageBox.information(
+            parent,
+            title,
+            tr(
+                "Current firmware: {current}\nLatest firmware: {target}\n\nYour firmware is up to date."
+            ).format(current=exc.current, target=exc.target),
+        )
+        return False
     except Exception as exc:
         QMessageBox.critical(
             parent,
