@@ -7,21 +7,21 @@ real funds as an initial test.
 
 ## Scope
 
-- Trezor: manual USB bootloader entry, latest matching official release from
-  `data.trezor.io`, explicit Bitcoin-only/universal selection, production-key
-  signature and digest checks. Refuses unknown installed versions, unsupported
-  models, and releases requiring an intermediate bootloader upgrade. Fresh
-  devices reporting no firmware may also be installed. Safe 7/THP and older
-  Trezor One bootloader behavior require separate physical testing.
+- Trezor: select the device in normal USB mode; automatically detect the installed
+  edition and latest matching official release from `data.trezor.io`. Verify
+  production signatures and digest. Enter bootloader manually after confirmation.
+  Refuses unknown installed versions and required intermediate updates. Fresh
+  devices retain the legacy onboarding installer. Safe 7/THP and older Trezor One
+  bootloader behavior require separate physical testing.
 - Jade: direct USB serial, full stable images only, existing board and firmware
   configuration preserved. Requires compressed and final hashes. The device
   enforces secure boot; the metadata hash is not independent authentication.
   Authentication may contact Blockstream's PIN server if the Jade is locked.
-- BitBox02: original Bitcoin-only and Multi editions only. Supply an official
-  signed binary, independently authenticated SHA-256, and its release version.
-  The version label is supplied by the user and is not cryptographically
-  extracted from the container. Container edition and monotonic signing/firmware
-  counters are checked before erase, then bootloader validates signatures.
+- BitBox02: original Bitcoin-only and Multi editions only. Automatically select
+  the latest matching stable firmware asset from the official GitHub release list
+  (most recent 100 releases), and verify its GitHub-provided SHA-256. The digest
+  is not independent signature authentication. Container edition and monotonic
+  signing/firmware counters are checked before erase; the device validates signatures.
   Nova (including its radio firmware), recovery from bootloader-only state and
   unsigned/development images are outside scope. Use the BitBoxApp for those.
 - No BLE, downgrades, beta images, delta updates, automatic intermediate updates,
@@ -36,7 +36,12 @@ applications or independent USB enumeration. Close other wallet software.
 
 ## Integration
 
-`python demo.py` → Firmware Update. Other Qt applications can use:
+`python demo.py` → Firmware Update → select the connected USB device. The same
+`DeviceDialog` used for xpub operations is reused, with Bluetooth and emulators
+excluded. The dialog displays the current and latest stable firmware versions
+and asks for one explicit upgrade confirmation. No manufacturer, edition, version,
+file or hash input is needed. Already-current devices show an informational message.
+Other Qt applications can use:
 
 ```python
 usb_gui.update_firmware(parent_widget)

@@ -31,15 +31,20 @@ def _select_release(index, config, current):
     entries = [r for r in index["stable"]["full"] if r["config"].lower() == config]
     if not entries:
         raise ValueError("No stable firmware matching the current Jade configuration.")
-    release = max(entries, key=lambda r: version(r["version"]))
+
+    def release_version(entry):
+        return version(entry["version"])
+
+    release = max(entries, key=release_version)
     require_upgrade(current, release["version"])
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", release["filename"]) or release["filename"] in {".", ".."}:
         raise ValueError("Unexpected firmware filename.")
     return release
 
 
-def prepare(progress: Progress) -> UpdatePlan:
-    path = one(_ports(), "potential Jade USB serial device")
+def prepare(path: str, progress: Progress) -> UpdatePlan:
+    if one(_ports(), "potential Jade USB serial device") != path:
+        raise RuntimeError("Selected Jade USB port is no longer available.")
     with JadeAPI.create_serial(device=path, timeout=15) as jade:
         info = jade.get_version_info()
     board, config, current = identity = _identity(info)

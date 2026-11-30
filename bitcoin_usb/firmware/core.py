@@ -39,8 +39,19 @@ def version(value: str) -> tuple[int, int, int]:
     return major, minor, patch
 
 
+class FirmwareUpToDate(ValueError):
+    """The installed version is already the latest stable release."""
+
+    def __init__(self, current: str, target: str) -> None:
+        self.current = current
+        self.target = target
+        super().__init__(f"Only upgrades are supported ({current} → {target}).")
+
+
 def require_upgrade(current: str, target: str) -> None:
-    if version(target) <= version(current):
+    if version(target) == version(current):
+        raise FirmwareUpToDate(current, target)
+    if version(target) < version(current):
         raise ValueError(f"Only upgrades are supported ({current} → {target}).")
 
 
@@ -60,11 +71,20 @@ def read_image(path: Path, sha256: str) -> bytes:
     return data
 
 
-def download(url: str, host: str, limit: int = MAX_IMAGE_BYTES) -> bytes:
+def download(
+    url: str, host: str, limit: int = MAX_IMAGE_BYTES, redirect_hosts: tuple[str, ...] = ()
+) -> bytes:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != host or parsed.fragment:
         raise ValueError("Unexpected firmware download URL.")
     with requests.get(url, timeout=(10, 30), stream=True, allow_redirects=False) as response:
+        if response.status_code in {301, 302, 303, 307, 308} and redirect_hosts:
+            location = response.headers.get("Location", "")
+            destination = urlsplit(location).netloc
+            if destination not in redirect_hosts:
+                raise ValueError("Unexpected firmware download redirect.")
+            # Permit one redirect to an explicitly trusted release-asset host.
+            return download(location, destination, limit)
         if response.status_code != 200:
             raise RuntimeError(f"Firmware server returned HTTP {response.status_code}.")
         data = bytearray()
