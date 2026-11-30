@@ -12,6 +12,11 @@
   - SoftwareSigner which can sign single and multisig PSBTs, this doesn't do any security checks, so only use it on testnet
 
 
+### Experimental USB firmware updates
+
+The demo's **Firmware Update** tab calls `USBGui.update_firmware(parent)`.
+See [firmware update scope, safety, and hardware test checklist](docs/firmware-update.md).
+
 ### Demo
 
 Run the demo with

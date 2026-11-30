@@ -1,0 +1,85 @@
+# Experimental USB firmware updater
+
+This is an opt-in development feature. It is not a hardware-qualified firmware
+release tool yet. Use expendable test devices and known-good recovery backups
+before enabling it in a production application. Do not flash a device holding
+real funds as an initial test.
+
+## Scope
+
+- Trezor: manual USB bootloader entry, latest matching official release from
+  `data.trezor.io`, explicit Bitcoin-only/universal selection, production-key
+  signature and digest checks. Refuses unknown installed versions, unsupported
+  models, and releases requiring an intermediate bootloader upgrade. Fresh
+  devices reporting no firmware may also be installed. Safe 7/THP and older
+  Trezor One bootloader behavior require separate physical testing.
+- Jade: direct USB serial, full stable images only, existing board and firmware
+  configuration preserved. Requires compressed and final hashes. The device
+  enforces secure boot; the metadata hash is not independent authentication.
+  Authentication may contact Blockstream's PIN server if the Jade is locked.
+- BitBox02: original Bitcoin-only and Multi editions only. Supply an official
+  signed binary, independently authenticated SHA-256, and its release version.
+  The version label is supplied by the user and is not cryptographically
+  extracted from the container. Container edition and monotonic signing/firmware
+  counters are checked before erase, then bootloader validates signatures.
+  Nova (including its radio firmware), recovery from bootloader-only state and
+  unsigned/development images are outside scope. Use the BitBoxApp for those.
+- No BLE, downgrades, beta images, delta updates, automatic intermediate updates,
+  automatic background downloads, or unattended flashing. Some legitimate vendor
+  images may be refused by the conservative validation rules.
+
+Use one physical wallet at a time and keep it connected. The adapters do not
+have an authenticated device identifier that survives all bootloader transitions;
+physical exclusivity and manual device confirmation are essential. The shared
+lock excludes ordinary `USBDevice` operations in this process, not other
+applications or independent USB enumeration. Close other wallet software.
+
+## Integration
+
+`python demo.py` → Firmware Update. Other Qt applications can use:
+
+```python
+usb_gui.update_firmware(parent_widget)
+```
+
+Returns `True` only if the device reports the expected version after the update.
+A failure after erase/write is an **unconfirmed** installation, not evidence
+that nothing was written. Follow vendor recovery instructions instead of retrying
+blindly. Do not disconnect during flash. Some Trezors require manual reconnection.
+
+The existing Trezor onboarding flow is preserved: `USBDevice._init_client()`
+invokes `device_scripts/trezor_firmware.py` through `run_script()` when a Trezor
+is found in bootloader mode, including factory-new devices. The existing USB
+connection is closed first. The legacy helper does not verify the installed
+version; reconnect the device before continuing. The explicit update dialog
+remains available separately and verifies the installed version.
+
+## Developer validation checklist
+
+Run `python -m pytest -q tests/test_firmware_update.py` and the full test suite.
+Test the legacy Trezor bootloader initialization path as well.
+Confirm the exact versions in `poetry.lock` expose the inspected APIs (trezorlib
+0.20.x, Jade pinned revision, HWI vendored BitBox02 bootloader); no new direct
+requirements were added. Test packaged/frozen builds and USB permissions.
+
+For each model/edition on Linux, Windows, macOS:
+
+- Prepare without changing firmware; cancel the confirmation, check no erase.
+- Reject no device, multiple devices, wrong model/edition, non-stable or older
+  version, corrupt downloads, interrupted downloads and missing hashes.
+- Approve update on device; verify progress, reconnect, expected version,
+  recovery backup still valid, fingerprint and signing functionality unchanged.
+- Decline device confirmation; disconnect before flash; check error handling.
+- Use dedicated expendable development devices for interrupted-write and
+  vendor recovery testing. Never interrupt a real-wallet flash deliberately.
+- Test other signing calls against the shared lock and check that failures close
+  handles and release locks. Check macOS responsiveness and Qt modal behavior.
+- Test Safe 7, legacy One, both Jade generations/board variants and both original
+  BitBox02 editions independently before advertising support.
+
+Reference implementations inspected:
+
+- https://github.com/trezor/trezor-firmware/blob/python/v0.20.0/python/src/trezorlib/cli/firmware.py
+- https://github.com/Blockstream/Jade/blob/master/update_jade_fw.py
+- https://github.com/BitBoxSwiss/bitbox02-firmware/blob/master/py/load_firmware.py
+- https://github.com/bitcoin-core/HWI/blob/master/hwilib/devices/bitbox02_lib/bitbox02/bootloader.py

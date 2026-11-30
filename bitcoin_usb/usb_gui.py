@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QMessageBox, QPushButton, QWidget
 
 from bitcoin_usb.address_types import AddressType
 from bitcoin_usb.dialogs import AutoScanMode, DeviceDialog, get_message_box
+from bitcoin_usb.firmware.dialog import show_firmware_dialog
 from bitcoin_usb.jade_ble_client import discover_jade_ble_devices, scan_ble_devices
 from bitcoin_usb.trezor_thp import enumerate_trezor_thp_devices, is_trezor_modern_device
 
@@ -389,6 +390,13 @@ class USBGui(QObject):
         finally:
             self.signal_end_hwi_blocker.emit()
         return None
+
+    def update_firmware(self, parent: QWidget | None = None) -> bool:
+        """Run the explicit firmware update dialog without opening a signing client."""
+        try:
+            return show_firmware_dialog(parent, self.loop_in_thread)
+        finally:
+            self.signal_end_hwi_blocker.emit()
 
     def set_network(self, network: bdk.Network):
         self.network = network
