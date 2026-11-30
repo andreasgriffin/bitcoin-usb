@@ -9,10 +9,13 @@ real funds as an initial test.
 
 - Trezor: select the device in normal USB mode; automatically detect the installed
   edition and latest matching official release from `data.trezor.io`. Verify
-  production signatures and digest. Enter bootloader manually after confirmation.
-  Refuses unknown installed versions and required intermediate updates. Fresh
-  devices retain the legacy onboarding installer. Safe 7/THP and older Trezor One
-  bootloader behavior require separate physical testing.
+  production signatures and digest. Request automatic bootloader entry with the
+  official `INSTALL_UPGRADE` command after confirmation; approve on the device.
+  Requires a same-vendor, fully trusted upgrade and normal/bootloader WebUSB
+  identities on the same physical port. No manual bootloader fallback: unsupported
+  models (including Trezor One), unknown installed versions, and required
+  intermediate updates must use Trezor Suite. Fresh devices retain the legacy
+  onboarding installer. Safe 7/THP automatic reboot requires physical testing.
 - Jade: direct USB serial, full stable images only, existing board and firmware
   configuration preserved. Requires compressed and final hashes. The device
   enforces secure boot; the metadata hash is not independent authentication.
@@ -50,7 +53,8 @@ usb_gui.update_firmware(parent_widget)
 Returns `True` only if the device reports the expected version after the update.
 A failure after erase/write is an **unconfirmed** installation, not evidence
 that nothing was written. Follow vendor recovery instructions instead of retrying
-blindly. Do not disconnect during flash. Some Trezors require manual reconnection.
+blindly. Do not disconnect during flash. If automatic Trezor reboot or version
+verification cannot be confirmed, check the device using Trezor Suite.
 
 The existing Trezor onboarding flow is preserved: `USBDevice._init_client()`
 invokes `device_scripts/trezor_firmware.py` through `run_script()` when a Trezor
@@ -72,19 +76,20 @@ For each model/edition on Linux, Windows, macOS:
 - Prepare without changing firmware; cancel the confirmation, check no erase.
 - Reject no device, multiple devices, wrong model/edition, non-stable or older
   version, corrupt downloads, interrupted downloads and missing hashes.
-- Approve update on device; verify progress, reconnect, expected version,
+- Approve update on device; verify progress, automatic restart, expected version,
   recovery backup still valid, fingerprint and signing functionality unchanged.
 - Decline device confirmation; disconnect before flash; check error handling.
 - Use dedicated expendable development devices for interrupted-write and
   vendor recovery testing. Never interrupt a real-wallet flash deliberately.
 - Test other signing calls against the shared lock and check that failures close
   handles and release locks. Check macOS responsiveness and Qt modal behavior.
-- Test Safe 7, legacy One, both Jade generations/board variants and both original
-  BitBox02 editions independently before advertising support.
+- Test Safe 7, supported Trezor Core models, both Jade generations/board variants
+  and both original BitBox02 editions independently before advertising support.
+  Confirm that Trezor One is refused by the explicit updater.
 
 Reference implementations inspected:
 
-- https://github.com/trezor/trezor-firmware/blob/python/v0.20.0/python/src/trezorlib/cli/firmware.py
+- https://github.com/trezor/trezor-firmware/blob/python/v0.20.2/python/src/trezorlib/cli/firmware.py
 - https://github.com/Blockstream/Jade/blob/master/update_jade_fw.py
 - https://github.com/BitBoxSwiss/bitbox02-firmware/blob/master/py/load_firmware.py
 - https://github.com/bitcoin-core/HWI/blob/master/hwilib/devices/bitbox02_lib/bitbox02/bootloader.py

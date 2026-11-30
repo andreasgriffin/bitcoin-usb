@@ -1,14 +1,16 @@
 """Trezor: official signed stable images via trezorlib 0.20.x.
 
-Detect the installed firmware in normal mode; enter bootloader after confirmation.
+Use the official automatic upgrade command; never request manual bootloader entry.
 """
 
 import json
 from contextlib import contextmanager
 
-from trezorlib import firmware
+from trezorlib import device, firmware, messages
 from trezorlib.cli import firmware as cli
+from trezorlib.models import USBID_TREZOR_CORE, USBID_TREZOR_CORE_BOOTLOADER
 from trezorlib.transport import all_transports
+from trezorlib.transport.webusb import WebUsbTransport
 
 from bitcoin_usb.trezor_thp import TrezorThpClient
 
@@ -75,58 +77,83 @@ def _installed(client) -> tuple[str, str, bool]:
     return client.model.internal_name, current, cli._should_use_bitcoin_only(client.features)
 
 
+def _automatic_upgrade_header(client, data: bytes) -> bytes:
+    """Only allow the vendor's same-vendor, production-signed upgrade flow."""
+    if not cli._is_strict_update(client, data):
+        raise RuntimeError("Automatic firmware upgrade is unavailable for this Trezor. Use Trezor Suite.")
+    size = cli._get_firmware_header_size(data)
+    if not 0 < size < len(data):
+        raise ValueError("Invalid Trezor firmware header size.")
+    return data[:size]
+
+
+def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
+    """Observe USB descriptors without starting a THP session or pairing."""
+    paths = _paths()
+    if paths and paths != [path]:
+        raise RuntimeError("Trezor USB connection changed during firmware update.")
+    for transport in WebUsbTransport.enumerate():
+        usb_device = transport.device
+        if transport.get_path() == path and (usb_device.getVendorID(), usb_device.getProductID()) == usb_id:
+            return path
+    return None
+
+
 def prepare(path: str, progress: Progress) -> UpdatePlan:
     if one(_paths(), "USB Trezor") != path:
         raise RuntimeError("Selected Trezor USB path is no longer available.")
+    if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
+        raise RuntimeError("Automatic firmware upgrade is unavailable for this Trezor. Use Trezor Suite.")
     with _client(path) as client:
         model, current, bitcoin_only = _installed(client)
         device_id = client.features.device_id
-    progress("Downloading official Trezor release metadata", None)
-    releases = json.loads(download(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST))
-    release, target = _select_release(releases, None, current, bitcoin_only)
-    if tuple(release.get("min_firmware_version", [])) > version(current):
-        raise RuntimeError("Intermediate firmware update required; use Trezor Suite.")
-    url, fingerprint = cli.get_url_and_fingerprint_from_release(release, bitcoin_only)
-    data = download(url, HOST)
-    image = firmware.parse(data)
-    image.verify()  # production keys only; never accept unsigned or developer images
-    if not fingerprint or image.digest().hex() != fingerprint.lower():
-        raise ValueError("Trezor firmware fingerprint mismatch.")
-    if image.model() is None or image.model().name != model:
-        raise ValueError("Firmware does not match the exact Trezor hardware model.")
+        if not device_id:
+            raise RuntimeError("Cannot identify the Trezor for an automatic firmware upgrade.")
+        progress("Downloading official Trezor release metadata", None)
+        releases = json.loads(download(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST))
+        release, target = _select_release(releases, None, current, bitcoin_only)
+        if tuple(release.get("min_firmware_version", [])) > version(current):
+            raise RuntimeError("Intermediate firmware update required; use Trezor Suite.")
+        url, fingerprint = cli.get_url_and_fingerprint_from_release(release, bitcoin_only)
+        data = download(url, HOST)
+        image = firmware.parse(data)
+        image.verify()  # production keys only; never accept unsigned or developer images
+        if not fingerprint or image.digest().hex() != fingerprint.lower():
+            raise ValueError("Trezor firmware fingerprint mismatch.")
+        if image.model() is None or image.model().name != model:
+            raise ValueError("Firmware does not match the exact Trezor hardware model.")
+        header = _automatic_upgrade_header(client, data)
 
     def install(report: Progress) -> None:
-        if one(_paths(), "USB Trezor") != path:
+        if one(_paths(), "USB Trezor") != path or _usb_mode_path(path, USBID_TREZOR_CORE) is None:
             raise RuntimeError("Trezor changed after firmware preparation.")
         with _client(path) as client:
             if _installed(client) != (model, current, bitcoin_only) or client.features.device_id != device_id:
                 raise RuntimeError("Trezor changed after firmware preparation.")
+            if _automatic_upgrade_header(client, data) != header:
+                raise RuntimeError("Trezor automatic upgrade eligibility changed.")
+            report("Approve the firmware upgrade on your Trezor", None)
+            device.reboot_to_bootloader(
+                client.get_session(passphrase=None),
+                boot_command=messages.BootCommand.INSTALL_UPGRADE,
+                firmware_header=header,
+            )
 
-        report(
-            "Reconnect the same Trezor in bootloader mode (see Trezor instructions). Do not swap devices.",
-            None,
-        )
+        report("Waiting for Trezor to restart automatically", None)
 
         def boot_probe():
-            paths = _paths()
-            if len(paths) > 1:
-                raise RuntimeError("Multiple Trezors connected during bootloader entry.")
-            if not paths:
-                return None
-            try:
-                with _client(paths[0]) as client:
-                    if client.features.bootloader_mode:
-                        return paths[0]
-            except Exception:
-                return None
-            return None
+            return _usb_mode_path(path, USBID_TREZOR_CORE_BOOTLOADER)
 
-        boot_path = poll(boot_probe, "Trezor bootloader", timeout=120)
-        if one(_paths(), "USB Trezor") != boot_path:
-            raise RuntimeError("Trezor changed during bootloader entry.")
-        with _client(boot_path) as client:
+        try:
+            poll(boot_probe, "automatic Trezor bootloader entry", timeout=60)
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "Automatic Trezor bootloader entry was not confirmed. Use Trezor Suite to check the device."
+            ) from exc
+
+        with _client(path) as client:
             if not client.features.bootloader_mode:
-                raise RuntimeError("Trezor is no longer in bootloader mode.")
+                raise RuntimeError("Automatic Trezor bootloader entry failed. Use Trezor Suite.")
             boot_model, boot_version, boot_current, unit_btc = _snapshot(client)
             if boot_model != model or boot_current != current or (unit_btc and not bitcoin_only):
                 raise RuntimeError("Trezor model, edition or installed version changed after preparation.")
@@ -142,28 +169,24 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 sent += count
                 report("Uploading signed Trezor firmware", min(99, sent * 100 // len(payload)))
 
-            report("Confirm the firmware installation on Trezor", None)
+            report("Installing signed Trezor firmware", None)
             firmware.update(client.get_session(passphrase=None), payload, uploaded)
-        report("Reconnect Trezor in normal mode to verify the installed firmware", None)
+        report("Waiting for Trezor to restart and verify its firmware", None)
 
-        def probe():
-            paths = _paths()
-            if len(paths) > 1:
-                raise RuntimeError("Multiple Trezors connected during verification.")
-            if not paths:
-                return None
-            try:
-                with _client(paths[0]) as client:
-                    if client.features.bootloader_mode:
-                        return None
-                    if client.features.device_id != device_id:
-                        raise RuntimeError("Trezor identity changed after update.")
-                    return _installed(client)
-            except Exception:
-                return None
+        def normal_probe():
+            return _usb_mode_path(path, USBID_TREZOR_CORE)
 
-        if poll(probe, "Trezor installed firmware") != (model, target, bitcoin_only):
-            raise RuntimeError("Trezor reported an unexpected model or firmware version.")
+        try:
+            poll(normal_probe, "automatic Trezor restart", timeout=90)
+        except RuntimeError as exc:
+            raise RuntimeError(
+                "Trezor restart was not confirmed. Check the device with Trezor Suite."
+            ) from exc
+        with _client(path) as client:
+            if client.features.device_id != device_id:
+                raise RuntimeError("Trezor identity changed after update.")
+            if _installed(client) != (model, target, bitcoin_only):
+                raise RuntimeError("Trezor reported an unexpected model or firmware version.")
 
     edition = "Bitcoin-only" if bitcoin_only else "Universal"
     return UpdatePlan(
