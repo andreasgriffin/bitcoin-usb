@@ -19,6 +19,7 @@ def test_bootloader_runs_legacy_installer(monkeypatch, modern):
         def __init__(self, **kwargs):
             self.features = features
             self.client = self
+            self.transport = SimpleNamespace(close=lambda: calls.append("transport.close"))
 
         def refresh_features(self):
             return self.features
@@ -40,7 +41,7 @@ def test_bootloader_runs_legacy_installer(monkeypatch, modern):
     with pytest.raises(RuntimeError, match="Please reconnect"):
         with wallet:
             pytest.fail("Must reconnect before continuing with wallet initialization")
-    assert calls == ["close", "install"]
+    assert calls == ["transport.close", "install"]
     assert wallet.client is None
     assert wallet.lock.acquire(blocking=False)
     wallet.lock.release()
