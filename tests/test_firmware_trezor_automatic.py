@@ -212,9 +212,94 @@ def test_non_transport_failure_is_not_ignored(upgrade):
     trezor.firmware.update.assert_called_once()
 
 
-def test_usb_error_before_upload_is_not_ignored(upgrade):
+def test_persistent_usb_error_before_upload_does_not_flash(upgrade, monkeypatch):
     plan = trezor.prepare(upgrade.path, Mock())
     upgrade.bootloader.get_session.side_effect = trezor.USBErrorIO()
+
+    def immediate_poll(probe, description, timeout):
+        for _ in range(2):
+            result = probe()
+            if result is not None:
+                return result
+        raise RuntimeError(f"Could not confirm {description}")
+
+    monkeypatch.setattr(trezor, "poll", immediate_poll)
+    with pytest.raises(RuntimeError, match="bootloader ready for upload"):
+        plan.install(Mock())
+    trezor.firmware.update.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [trezor.USBErrorIO, trezor.USBErrorNoDevice, trezor.TransportException])
+def test_reboot_disconnect_continues_to_upload(upgrade, error):
+    plan = trezor.prepare(upgrade.path, Mock())
+    reboot = trezor.device.reboot_to_bootloader.side_effect
+
+    def reboot_and_disconnect(*args, **kwargs):
+        reboot(*args, **kwargs)
+        raise error()
+
+    trezor.device.reboot_to_bootloader.side_effect = reboot_and_disconnect
+    plan.install(Mock())
+    trezor.device.reboot_to_bootloader.assert_called_once()
+    trezor.firmware.update.assert_called_once()
+    assert upgrade.active[-1] is upgrade.updated
+
+
+def test_reboot_error_without_bootloader_never_flashes(upgrade, monkeypatch):
+    plan = trezor.prepare(upgrade.path, Mock())
+    trezor.device.reboot_to_bootloader.side_effect = trezor.USBErrorIO()
+
+    def immediate_poll(probe, description, timeout):
+        assert probe() is None
+        raise RuntimeError("timeout")
+
+    monkeypatch.setattr(trezor, "poll", immediate_poll)
+    with pytest.raises(RuntimeError, match="bootloader entry was not confirmed"):
+        plan.install(Mock())
+    trezor.device.reboot_to_bootloader.assert_called_once()
+    trezor.firmware.update.assert_not_called()
+
+
+def test_bootloader_enumeration_retries_transient_error(upgrade, monkeypatch):
+    plan = trezor.prepare(upgrade.path, Mock())
+    usb_mode = trezor._usb_mode_path
+    attempts = 0
+
+    def enumerate_usb(path, usb_id):
+        nonlocal attempts
+        if usb_id == trezor.USBID_TREZOR_CORE_BOOTLOADER:
+            attempts += 1
+            if attempts == 1:
+                raise trezor.USBErrorIO()
+        return usb_mode(path, usb_id)
+
+    monkeypatch.setattr(trezor, "_usb_mode_path", enumerate_usb)
+    plan.install(Mock())
+    assert attempts >= 2
+    trezor.firmware.update.assert_called_once()
+
+
+def test_bootloader_session_retries_transient_error(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    session = upgrade.bootloader.get_session.return_value
+    upgrade.bootloader.get_session.side_effect = [trezor.USBErrorIO(), session]
+    plan.install(Mock())
+    assert upgrade.bootloader.get_session.call_count == 2
+    trezor.firmware.update.assert_called_once()
+
+
+def test_reboot_session_error_before_command_is_not_ignored(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    upgrade.current.get_session.side_effect = trezor.USBErrorIO()
     with pytest.raises(trezor.USBErrorIO):
+        plan.install(Mock())
+    trezor.device.reboot_to_bootloader.assert_not_called()
+    trezor.firmware.update.assert_not_called()
+
+
+def test_non_transport_reboot_failure_is_not_ignored(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    trezor.device.reboot_to_bootloader.side_effect = ValueError("reboot rejected")
+    with pytest.raises(ValueError, match="reboot rejected"):
         plan.install(Mock())
     trezor.firmware.update.assert_not_called()
