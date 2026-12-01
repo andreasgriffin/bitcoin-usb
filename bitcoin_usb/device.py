@@ -429,9 +429,13 @@ class USBDevice(BaseDevice, QObject):
                         f"{filepath} could not be found. This file is necessary for initialization of trezor without prior firmware."
                     )
                 # The subprocess needs exclusive access to the USB transport.
-                if self.client:
-                    self.client.close()
-                    self.client = None
+                if isinstance(self.client, TrezorClient):
+                    self.client.client.transport.close()  # type: ignore
+                elif isinstance(self.client, TrezorThpClient):
+                    self.client.client.transport.close()
+                else:
+                    raise TypeError("Bootloader mode was reported by a non-Trezor client.")
+                self.client = None
                 output, error = run_script(filepath, args=["--path", self.selected_device["path"]])
                 logger.debug("%s returned output=%s", filepath, output)
                 # Some devices disconnect during a successful update. The legacy

@@ -279,10 +279,10 @@ class TrezorThpClient(HardwareWalletClient):
     ) -> None:
         normalized_password = "" if password is None else password
         super().__init__(path, normalized_password, expert, chain)
-        self.client = self._create_client()
+        self.client: TrezorClient = self._create_client()
         self.type = "Trezor"
 
-    def _create_client(self):
+    def _create_client(self) -> TrezorClient:
         credentials: Sequence[Credential] = ()
         cached = _PAIRING_CREDENTIALS.get(self.path)
         if cached is not None:
