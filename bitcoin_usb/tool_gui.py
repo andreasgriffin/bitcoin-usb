@@ -147,6 +147,13 @@ class ToolGui(QMainWindow):
         show_seed_tab_layout.addWidget(self.show_seed_button)
         tab_widget.addTab(show_seed_tab, self.tr("Show Seed"))
 
+        firmware_tab = QWidget()
+        firmware_layout = QVBoxLayout(firmware_tab)
+        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_tab)
+        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
+        firmware_layout.addWidget(firmware_button)
+        tab_widget.addTab(firmware_tab, self.tr("Firmware Update"))
+
         # Tab 7: udev
         if platform.system() == "Linux":
             udev_tab = QWidget()

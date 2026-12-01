@@ -1,6 +1,6 @@
-from types import SimpleNamespace
-
 import logging
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import bdkpython as bdk
 from cbor2 import CBORDecodeEOF
@@ -87,8 +87,9 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
     class FakeTrezorClient:
         def __init__(self) -> None:
             self.client = SimpleNamespace(
-                refresh_features=lambda: None,
+                refresh_features=Mock(),
                 features=SimpleNamespace(bootloader_mode=True, initialized=False),
+                transport=Mock(),
             )
 
     fake_client = FakeTrezorClient()
@@ -98,11 +99,14 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
         return "", ""
 
     monkeypatch.setattr("bitcoin_usb.device.TrezorClient", FakeTrezorClient)
-    monkeypatch.setattr("bitcoin_usb.device.hwi_commands.get_client", lambda **kwargs: fake_client)
+    monkeypatch.setattr(
+        "bitcoin_usb.device.hwi_commands.get_client",
+        Mock(return_value=fake_client),
+    )
     monkeypatch.setattr("bitcoin_usb.device.run_script", fake_run_script)
     monkeypatch.setattr(
         "bitcoin_usb.device.question_dialog",
-        lambda *args, **kwargs: pytest.fail("Initialization dialog must not open after a reboot"),
+        Mock(side_effect=AssertionError("Initialization dialog must not open after a reboot")),
     )
 
     device = USBDevice(
@@ -110,8 +114,10 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
         network=bdk.Network.BITCOIN,
     )
 
-    with pytest.raises(RuntimeError, match="firmware update finished.*reconnect"):
+    with pytest.raises(RuntimeError, match="firmware installation attempt finished.*reconnect"):
         device._init_client()
 
     assert len(firmware_calls) == 1
     assert firmware_calls[0][1] == ["--path", "webusb:001"]
+    fake_client.client.transport.close.assert_called_once()
+    assert device.client is None
