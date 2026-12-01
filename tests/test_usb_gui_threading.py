@@ -114,7 +114,7 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
         network=bdk.Network.BITCOIN,
     )
 
-    with pytest.raises(RuntimeError, match="firmware update finished.*reconnect"):
+    with pytest.raises(RuntimeError, match="firmware installation attempt finished.*reconnect"):
         device._init_client()
 
     assert len(firmware_calls) == 1
