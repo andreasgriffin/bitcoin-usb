@@ -13,6 +13,21 @@ files = [
 ]
 
 [[package]]
+name = "base58"
+version = "2.1.1"
+description = "Base58 and Base58Check implementation."
+optional = false
+python-versions = ">=3.5"
+groups = ["main"]
+files = [
+    {file = "base58-2.1.1-py3-none-any.whl", hash = "sha256:11a36f4d3ce51dfc1043f3218591ac4eb1ceb172919cebe05b52a5bcc8d245c2"},
+    {file = "base58-2.1.1.tar.gz", hash = "sha256:c5d0cb3f5b6e81e8e35da5754388ddcc6d0d14b6c6a132cb93d69ed580a7278c"},
+]
+
+[package.extras]
+tests = ["PyHamcrest (>=2.0.2)", "mypy", "pytest (>=4.6)", "pytest-benchmark", "pytest-cov", "pytest-flake8"]
+
+[[package]]
 name = "base58-bech32"
 version = "2026.11.15"
 description = "Base58, Base58Check, bech32, bech32m, SS58, CashAddr and strkey codecs, on the standard library alone"
@@ -52,17 +67,19 @@ files = [
 
 [[package]]
 name = "bitcoin-safe-lib"
-version = "3.0.0"
+version = "4.0.0"
 description = "Python tools and library"
 optional = false
-python-versions = ">=3.10,<4"
+python-versions = ">=3.12,<3.16"
 groups = ["main"]
 files = []
 develop = false
 
 [package.dependencies]
+base58 = "^2.1.1"
 bdkpython = "^3.0.0"
 cryptography = ">=46.0.5"
+hwi = {git = "https://github.com/bitcoin-core/HWI.git", branch = "master"}
 numpy = "2.2.1"
 packaging = "^26.2"
 pyqt6 = "^6.9.0"
@@ -70,8 +87,8 @@ pyqt6 = "^6.9.0"
 [package.source]
 type = "git"
 url = "https://github.com/andreasgriffin/bitcoin-safe-lib.git"
-reference = "main"
-resolved_reference = "5cda0427ded13aeb105b9bb02ab44b65ec73607c"
+reference = "extract-bitcoin-data"
+resolved_reference = "b70a53aa3ab9ef881ce9c9ca569ec6af5259a3e1"
 
 [[package]]
 name = "bleak"
@@ -1829,4 +1846,4 @@ all = ["winrt-Windows.Foundation.Collections[all] (==2.3.0)", "winrt-Windows.Fou
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "6bd7c62b55f445df55efeba473eb0887fc9c85134823710e4f4ae156d6d503d2"
+content-hash = "11655cc5042345720797772b74fb78fc999859197c2cc1f52c3da99c067261c0"
