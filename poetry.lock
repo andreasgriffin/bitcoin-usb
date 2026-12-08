@@ -87,8 +87,8 @@ pyqt6 = "^6.9.0"
 [package.source]
 type = "git"
 url = "https://github.com/andreasgriffin/bitcoin-safe-lib.git"
-reference = "extract-bitcoin-data"
-resolved_reference = "8c6001f44e696798322bb187ca1d4666a88a2cfc"
+reference = "main"
+resolved_reference = "d5f74d1a77513a70e2eae47b0442ee41d62bd9fb"
 
 [[package]]
 name = "bleak"
@@ -1846,4 +1846,4 @@ all = ["winrt-Windows.Foundation.Collections[all] (==2.3.0)", "winrt-Windows.Fou
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "11655cc5042345720797772b74fb78fc999859197c2cc1f52c3da99c067261c0"
+content-hash = "6bd7c62b55f445df55efeba473eb0887fc9c85134823710e4f4ae156d6d503d2"
