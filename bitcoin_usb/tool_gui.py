@@ -92,13 +92,12 @@ class ToolGui(QMainWindow):
         self.display_address_button.clicked.connect(self.display_address)
         address_layout.addWidget(self.display_address_button)
         wallet_layout.addWidget(address_group)
-        tab_widget.addTab(wallet_tab, self.tr("Wallet"))
-
         sign_tab = QWidget()
         sign_layout = QVBoxLayout(sign_tab)
         sign_tabs = QTabWidget(sign_tab)
         sign_layout.addWidget(sign_tabs)
         tab_widget.addTab(sign_tab, self.tr("Sign"))
+        tab_widget.addTab(wallet_tab, self.tr("Wallet"))
 
         psbt_tab = QWidget()
         psbt_layout = QVBoxLayout(psbt_tab)
