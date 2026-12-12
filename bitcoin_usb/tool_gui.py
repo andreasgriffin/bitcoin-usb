@@ -162,13 +162,15 @@ class ToolGui(QMainWindow):
             self.udev_button.clicked.connect(self.install_udev)
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
-        device_layout.addStretch()
         firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
         firmware_layout = QVBoxLayout(firmware_group)
-        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_group)
+        firmware_button = QPushButton(
+            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
+        )
         firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
         firmware_layout.addWidget(firmware_button)
         device_layout.addWidget(firmware_group)
+        device_layout.addStretch()
         tab_widget.addTab(device_tab, self.tr("Device"))
 
         self.combo_network.currentIndexChanged.connect(self.set_network)
