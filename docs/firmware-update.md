@@ -31,15 +31,17 @@ real funds as an initial test.
   automatic background downloads, or unattended flashing. Some legitimate vendor
   images may be refused by the conservative validation rules.
 
-Use one physical wallet at a time and keep it connected. The adapters do not
-have an authenticated device identifier that survives all bootloader transitions;
-physical exclusivity and manual device confirmation are essential. The shared
-lock excludes ordinary `USBDevice` operations in this process, not other
-applications or independent USB enumeration. Close other wallet software.
+Connect only one device from the manufacturer being updated and keep it connected.
+Other manufacturers' wallets do not block the update. The checks cannot prevent a
+device from being swapped during a reboot; BitBox02 has no device identifier that
+survives bootloader transitions. For Jade, other devices with matching USB serial
+adapter IDs can be detected as potential Jades. The shared lock excludes ordinary
+`USBDevice` operations in this process, not other applications or independent USB
+enumeration. Close other wallet software.
 
 ## Integration
 
-`python demo.py` → Firmware Update → select the connected USB device. The same
+`python demo.py` → Device → Firmware → select the connected USB device. The same
 `DeviceDialog` used for xpub operations is reused, with Bluetooth and emulators
 excluded. The dialog displays the current and latest stable firmware versions
 and asks for one explicit upgrade confirmation. No manufacturer, edition, version,
@@ -74,7 +76,7 @@ requirements were added. Test packaged/frozen builds and USB permissions.
 For each model/edition on Linux, Windows, macOS:
 
 - Prepare without changing firmware; cancel the confirmation, check no erase.
-- Reject no device, multiple devices, wrong model/edition, non-stable or older
+- Reject no device, multiple devices of the selected vendor, wrong model/edition, non-stable or older
   version, corrupt downloads, interrupted downloads and missing hashes.
 - Approve update on device; verify progress, automatic restart, expected version,
   recovery backup still valid, fingerprint and signing functionality unchanged.

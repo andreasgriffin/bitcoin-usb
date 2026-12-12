@@ -17,7 +17,7 @@ def progress(message: str, percent: int | None) -> None:
     "vendor,count", [("Jade", 0), ("Jade", 1), ("Jade", 2), ("Trezor", 0), ("Trezor", 1), ("Trezor", 2)]
 )
 def test_single_device_check_only_counts_the_selected_vendor(vendor: str, count: int) -> None:
-    find_devices = Mock(return_value=["path"] * count)
+    devices = ["path"] * count
     with (
         patch.object(bitbox02, "_connected_devices", side_effect=AssertionError("unexpected BitBox scan")),
         patch.object(jade, "_ports", side_effect=AssertionError("unexpected Jade scan")),
@@ -25,15 +25,15 @@ def test_single_device_check_only_counts_the_selected_vendor(vendor: str, count:
     ):
         if count > 1:
             with pytest.raises(core.MultipleFirmwareDevices, match="Connect only one"):
-                core.ensure_single_firmware_device(find_devices, vendor)
+                core.ensure_single_firmware_device(devices, vendor)
         else:
-            core.ensure_single_firmware_device(find_devices, vendor)
-    find_devices.assert_called_once_with()
+            assert core.ensure_single_firmware_device(devices, vendor) is devices
 
 
 @pytest.mark.parametrize("adapter", [jade, trezor])
 def test_each_updater_checks_before_preparation(adapter: Any) -> None:
     with (
+        patch.object(adapter, "_ports" if adapter is jade else "_paths", return_value=["path"]),
         patch.object(
             adapter,
             "ensure_single_firmware_device",
@@ -65,7 +65,9 @@ def test_multiple_jades_before_upload_are_rejected() -> None:
         "fwsize": 10,
     }
     with (
-        patch.object(jade, "ensure_single_firmware_device") as check,
+        patch.object(
+            jade, "ensure_single_firmware_device", wraps=core.ensure_single_firmware_device
+        ) as check,
         patch.object(jade, "_ports", return_value=["jade"]),
         patch.object(jade.JadeAPI, "create_serial", return_value=context),
         patch.object(jade, "download", side_effect=[b"{}", b"image"]),
@@ -73,7 +75,7 @@ def test_multiple_jades_before_upload_are_rejected() -> None:
         patch.object(jade, "verify_sha256"),
     ):
         plan = jade.prepare("jade", progress)
-        check.side_effect = [None, core.MultipleFirmwareDevices("Connect only one")]
+        check.side_effect = [["jade"], core.MultipleFirmwareDevices("Connect only one")]
         with pytest.raises(core.MultipleFirmwareDevices, match="Connect only one"):
             plan.install(progress)
     connection.ota_update.assert_not_called()

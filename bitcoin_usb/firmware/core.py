@@ -36,12 +36,13 @@ class MultipleFirmwareDevices(RuntimeError):
     """More than one firmware-capable USB wallet was detected."""
 
 
-def ensure_single_firmware_device(find_devices: Callable[[], Sequence[object]], vendor: str) -> None:
+def ensure_single_firmware_device[T](devices: Sequence[T], vendor: str) -> Sequence[T]:
     """Reject multiple devices of the vendor being updated."""
-    if len(find_devices()) > 1:
+    if len(devices) > 1:
         raise MultipleFirmwareDevices(
             f"Multiple {vendor} devices detected. Connect only one for firmware updates."
         )
+    return devices
 
 
 def version(value: str) -> tuple[int, int, int]:

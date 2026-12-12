@@ -65,7 +65,7 @@ def test_jade_update_requires_same_hardware(
     with (
         patch.object(bitbox02, "_connected_devices", side_effect=AssertionError("unexpected BitBox scan")),
         patch.object(trezor, "_paths", side_effect=AssertionError("unexpected Trezor scan")),
-        patch.object(jade, "_ports", return_value=["/dev/jade"]),
+        patch.object(jade, "_ports", return_value=["/dev/jade"]) as ports,
         patch.object(jade.JadeAPI, "create_serial", return_value=context),
         patch.object(jade, "download", side_effect=[b"{}", b"image"]),
         patch.object(jade, "_select_release", return_value=release),
@@ -78,6 +78,7 @@ def test_jade_update_requires_same_hardware(
         else:
             plan.install(progress)
     assert connection.ota_update.call_count == uploads
+    assert ports.call_count == (4 if uploads else 2)
 
 
 def test_bitbox_attestation_failure_aborts_and_is_reported_on_main_thread() -> None:

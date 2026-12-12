@@ -22,7 +22,6 @@ from .core import (
     UpdatePlan,
     download,
     ensure_single_firmware_device,
-    one,
     poll,
     require_upgrade,
     version,
@@ -45,7 +44,7 @@ def _paths():
 
 @contextmanager
 def _client(path):
-    connection = TrezorThpClient(path=path)
+    connection = TrezorThpClient(path=path, prefix_search=False)
     try:
         # Share Qt pairing/PIN callbacks and cached THP credentials with signing.
         connection.refresh_features()
@@ -104,8 +103,10 @@ def _automatic_upgrade_header(client, data: bytes) -> bytes:
 
 def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
     """Observe USB descriptors without starting a THP session or pairing."""
-    paths = _paths()
-    if paths and paths != [path]:
+    paths = ensure_single_firmware_device(_paths(), "Trezor")
+    if not paths:
+        return None
+    if paths != [path]:
         raise RuntimeError("Trezor USB connection changed during firmware update.")
     for transport in WebUsbTransport.enumerate():
         usb_device = transport.device
@@ -115,9 +116,6 @@ def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
-    ensure_single_firmware_device(_paths, "Trezor")
-    if one(_paths(), "USB Trezor") != path:
-        raise RuntimeError("Selected Trezor USB path is no longer available.")
     if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
         raise RuntimeError("Automatic firmware upgrade is unavailable for this Trezor. Use Trezor Suite.")
     with _client(path) as client:
@@ -145,8 +143,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         header = _automatic_upgrade_header(client, data)
 
     def install(report: Progress) -> None:
-        ensure_single_firmware_device(_paths, "Trezor")
-        if one(_paths(), "USB Trezor") != path or _usb_mode_path(path, USBID_TREZOR_CORE) is None:
+        if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
             raise RuntimeError("Trezor changed after firmware preparation.")
         reboot_requested = False
         try:
@@ -177,7 +174,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
         def boot_probe() -> str | None:
             try:
-                ensure_single_firmware_device(_paths, "Trezor")
                 return _usb_mode_path(path, USBID_TREZOR_CORE_BOOTLOADER)
             except RESTART_ERRORS as exc:
                 logger.debug("Trezor USB enumeration not ready during reboot: %s", exc)
@@ -219,7 +215,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
                     report("Installing signed Trezor firmware", None)
                     session = client.get_session(passphrase=None)
-                    ensure_single_firmware_device(_paths, "Trezor")
+                    ensure_single_firmware_device(_paths(), "Trezor")
                     flash_started = True
                     firmware.update(session, payload, uploaded)
             except RESTART_ERRORS as exc:
@@ -238,7 +234,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
         def normal_probe():
             try:
-                ensure_single_firmware_device(_paths, "Trezor")
                 if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
                     return None
                 # USB enumeration can finish before the device accepts requests.

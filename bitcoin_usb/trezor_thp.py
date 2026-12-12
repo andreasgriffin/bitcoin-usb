@@ -276,9 +276,11 @@ class TrezorThpClient(HardwareWalletClient):
         password: str | None = None,
         expert: bool = False,
         chain: Chain = Chain.MAIN,
+        prefix_search: bool = True,
     ) -> None:
         normalized_password = "" if password is None else password
         super().__init__(path, normalized_password, expert, chain)
+        self.prefix_search = prefix_search
         self.client: TrezorClient = self._create_client()
         self.type = "Trezor"
 
@@ -293,7 +295,7 @@ class TrezorThpClient(HardwareWalletClient):
             credentials=credentials,
             pin_callback=_request_pin,
         )
-        transport = trezorlib_get_transport(self.path, prefix_search=True)
+        transport = trezorlib_get_transport(self.path, prefix_search=self.prefix_search)
         try:
             client = trezorlib_get_client(app, transport)
             if client.pairing.is_paired():

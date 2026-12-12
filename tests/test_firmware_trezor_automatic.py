@@ -64,6 +64,7 @@ def upgrade(monkeypatch):
         yield client
 
     def usb_mode(_path, usb_id):
+        trezor.ensure_single_firmware_device(trezor._paths(), "Trezor")
         return path if usb_id == mode["value"] else None
 
     def reboot(*_args, **_kwargs):
@@ -209,19 +210,22 @@ def test_single_device_check_retries_transient_errors_during_restart(upgrade, ph
     assert upgrade.active[-1] is upgrade.updated
 
 
-def test_usb_mode_detection_does_not_open_device(monkeypatch):
+def test_usb_mode_detection_does_not_open_device() -> None:
     path = "webusb:001:2"
     transport = Mock()
     transport.get_path.return_value = path
     transport.device.getVendorID.return_value = trezor.USBID_TREZOR_CORE[0]
     transport.device.getProductID.return_value = trezor.USBID_TREZOR_CORE[1]
-    monkeypatch.setattr(trezor, "_paths", Mock(return_value=[path]))
-    monkeypatch.setattr(trezor.WebUsbTransport, "enumerate", Mock(return_value=[transport]))
+    paths = Mock(return_value=[path])
     connect = Mock()
-    monkeypatch.setattr(trezor, "_client", connect)
-
-    assert trezor._usb_mode_path(path, trezor.USBID_TREZOR_CORE_BOOTLOADER) is None
-    assert trezor._usb_mode_path(path, trezor.USBID_TREZOR_CORE) == path
+    with (
+        patch.object(trezor, "_paths", paths),
+        patch.object(trezor.WebUsbTransport, "enumerate", return_value=[transport]),
+        patch.object(trezor, "_client", connect),
+    ):
+        assert trezor._usb_mode_path(path, trezor.USBID_TREZOR_CORE_BOOTLOADER) is None
+        assert trezor._usb_mode_path(path, trezor.USBID_TREZOR_CORE) == path
+    assert paths.call_count == 2
     connect.assert_not_called()
     transport.open.assert_not_called()
 
