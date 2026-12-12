@@ -1,9 +1,7 @@
 """Safety checks before and after BitBox02 firmware installation."""
 
 import struct
-import sys
 from contextlib import ExitStack
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -42,40 +40,14 @@ def test_intermediate_upgrade_boundaries(current: int, target: int, boot: str, a
             bitbox02._check_intermediate_upgrades(current, target, boot)
 
 
-@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
-def test_libusb_paths_preserve_physical_port(platform: str) -> None:
-    with patch.object(sys, "platform", platform):
-        assert bitbox02._usb_port(b"1-2.3:1.0") == "1-2.3"
-        assert bitbox02._usb_port(b"1-2.3:2.1") == "1-2.3"
-        assert bitbox02._usb_port(b"1-2.4:1.0") != "1-2.3"
-        for path in (b"1-0:1.0", b"1-2", b"1-2:foo", b"\xff"):
-            with pytest.raises(RuntimeError, match="BitBoxApp"):
-                bitbox02._usb_port(path)
-
-
-def test_linux_hidraw_resolves_physical_port(tmp_path: Path) -> None:
-    usb = tmp_path / "devices" / "pci" / "usb1" / "1-2.3"
-    node = usb / "1-2.3:1.0" / "hid" / "hidraw" / "hidraw9"
-    node.mkdir(parents=True)
-    (usb / "idVendor").write_text("03eb\n")
-    (usb / "idProduct").write_text("2403\n")
-    interface = tmp_path / "class" / "hidraw" / "hidraw9"
-    interface.mkdir(parents=True)
-    (interface / "device").symlink_to(node)
-    with patch.object(bitbox02, "SYSFS_ROOT", tmp_path):
-        assert bitbox02._usb_port(b"/dev/hidraw9") == "1-2.3"
-        (usb / "idVendor").write_text("ffff\n")
-        with pytest.raises(RuntimeError, match="BitBoxApp"):
-            bitbox02._usb_port(b"/dev/hidraw9")
-        with pytest.raises(RuntimeError, match="BitBoxApp"):
-            bitbox02._usb_port(b"/dev/hidraw10")
-
-
-@pytest.mark.parametrize("platform", ["darwin", "win32"])
-def test_unrecognized_native_paths_fail_closed(platform: str) -> None:
-    with patch.object(sys, "platform", platform):
-        with pytest.raises(RuntimeError, match="BitBoxApp"):
-            bitbox02._usb_port(b"unrecognized-native-hid-path")
+@pytest.mark.parametrize("normal_count,boot_count", [(2, 0), (1, 1), (0, 2)])
+def test_multiple_devices_rejected_before_preparation(normal_count: int, boot_count: int) -> None:
+    with (
+        patch.object(bitbox02.devices, "get_any_bitbox02s", return_value=[{}] * normal_count),
+        patch.object(bitbox02.devices, "get_any_bitbox02_bootloaders", return_value=[{}] * boot_count),
+        pytest.raises(RuntimeError, match="Multiple BitBox"),
+    ):
+        bitbox02._normal_device()
 
 
 @pytest.fixture
@@ -144,19 +116,72 @@ def upgrade() -> Any:
         )
 
 
-def test_same_port_allows_verified_update(upgrade: Any) -> None:
-    bitbox02.prepare("1-2:1.0", progress).install(progress)
+def test_single_device_update(upgrade: Any) -> None:
+    plan = bitbox02.prepare("1-2:1.0", progress)
+    plan.install(progress)
     upgrade.boot.flash_signed_firmware.assert_called_once()
     upgrade.boot.reboot.assert_called_once()
 
 
-def test_changed_bootloader_port_never_flashes(upgrade: Any) -> None:
-    upgrade.boot_info["path"] = b"1-3:1.1"
-    plan = bitbox02.prepare("1-2:1.0", progress)
-    with pytest.raises(RuntimeError, match="different USB port"):
-        plan.install(progress)
-    upgrade.hid.assert_not_called()
+@pytest.mark.parametrize(
+    "normal,boot,updated",
+    [
+        (b"DevSrvsID:101", b"DevSrvsID:102", b"DevSrvsID:103"),
+        (b"\\\\?\\hid#normal", b"\\\\?\\hid#bootloader", b"\\\\?\\hid#updated"),
+    ],
+)
+def test_native_paths_allow_single_device_update(
+    upgrade: Any, normal: bytes, boot: bytes, updated: bytes
+) -> None:
+    upgrade.info["path"] = normal
+    upgrade.boot_info["path"] = boot
+    upgrade.updated["path"] = updated
+    plan = bitbox02.prepare(normal.decode(), progress)
+    plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_called_once()
+
+
+def test_multiple_bootloaders_rejected(upgrade: Any) -> None:
+    upgrade.info["path"] = b"DevSrvsID:101"
+    plan = bitbox02.prepare("DevSrvsID:101", progress)
+    with patch.object(bitbox02.devices, "get_any_bitbox02_bootloaders", return_value=[upgrade.boot_info] * 2):
+        with pytest.raises(RuntimeError, match="Multiple BitBox"):
+            plan.install(progress)
     upgrade.boot.flash_signed_firmware.assert_not_called()
+
+
+def test_multiple_devices_rejected_immediately_before_flashing(upgrade: Any) -> None:
+    plan = bitbox02.prepare("1-2:1.0", progress)
+    with patch.object(
+        bitbox02.devices,
+        "get_any_bitbox02_bootloaders",
+        side_effect=[[upgrade.boot_info], [upgrade.boot_info, upgrade.boot_info]],
+    ):
+        with pytest.raises(RuntimeError, match="Multiple BitBox"):
+            plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_not_called()
+    upgrade.transport.return_value.close.assert_called_once()
+
+
+def test_normal_and_bootloader_rejected_during_reboot(upgrade: Any) -> None:
+    plan = bitbox02.prepare("1-2:1.0", progress)
+    with patch.object(bitbox02.devices, "get_any_bitbox02s", return_value=[upgrade.info]):
+        with pytest.raises(RuntimeError, match="Multiple BitBox"):
+            plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_not_called()
+
+
+def test_multiple_normal_devices_rejected_during_verification(upgrade: Any) -> None:
+    upgrade.info["path"] = b"DevSrvsID:101"
+    plan = bitbox02.prepare("DevSrvsID:101", progress)
+    with patch.object(
+        bitbox02.devices,
+        "get_any_bitbox02s",
+        side_effect=lambda: [upgrade.updated] * 2 if upgrade.boot.reboot.called else [],
+    ):
+        with pytest.raises(RuntimeError, match="Multiple BitBox"):
+            plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -173,23 +198,6 @@ def test_failed_intermediate_check_never_flashes_and_closes_transport(
         plan.install(progress)
     upgrade.boot.flash_signed_firmware.assert_not_called()
     upgrade.transport.return_value.close.assert_called_once()
-
-
-def test_lost_port_continuity_before_reboot_is_rejected(upgrade: Any) -> None:
-    with patch.object(bitbox02, "_usb_port", side_effect=["1-2", "1-3"]):
-        plan = bitbox02.prepare("1-2:1.0", progress)
-        with pytest.raises(RuntimeError, match="port changed"):
-            plan.install(progress)
-    upgrade.client.init.assert_not_called()
-    upgrade.boot.flash_signed_firmware.assert_not_called()
-
-
-def test_changed_verification_port_is_not_accepted(upgrade: Any) -> None:
-    upgrade.updated["path"] = b"1-3:1.0"
-    plan = bitbox02.prepare("1-2:1.0", progress)
-    with pytest.raises(RuntimeError, match="different USB port"):
-        plan.install(progress)
-    upgrade.boot.flash_signed_firmware.assert_called_once()
 
 
 def test_newer_release_can_be_installed_after_known_intermediates(upgrade: Any) -> None:

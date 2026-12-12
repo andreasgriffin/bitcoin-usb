@@ -101,7 +101,6 @@ def test_bitbox_attestation_failure_aborts_and_is_reported_on_main_thread() -> N
 
     with (
         patch.object(bitbox02, "_normal_device", return_value=info),
-        patch.object(bitbox02, "_usb_port", return_value="1-2"),
         patch.object(bitbox02, "_version", return_value="1.0.0"),
         patch.object(bitbox02, "download", side_effect=[b"[]", b"image"]),
         patch.object(bitbox02, "_select_release", return_value=("1.0.1", "url", "a" * 64)),
