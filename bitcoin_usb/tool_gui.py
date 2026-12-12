@@ -186,6 +186,9 @@ class ToolGui(QMainWindow):
     def set_network(self):
         self.usb.set_network(self.combo_network.currentData())
 
+    def set_proxy_info(self, proxy_info: ProxyInfo | None) -> None:
+        self.usb.proxy_info = proxy_info
+
     def install_udev(self):
         self.usb.linux_cmd_install_udev_as_sudo()
 
