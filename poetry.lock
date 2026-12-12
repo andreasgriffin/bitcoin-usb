@@ -89,7 +89,7 @@ pysocks = "^1.7.1"
 type = "git"
 url = "https://github.com/andreasgriffin/bitcoin-safe-lib.git"
 reference = "main"
-resolved_reference = "ec2f77e8c6913f9cac457362aed5334d563fb110"
+resolved_reference = "08e3ca7f128fe62a470e8c3692845af2193a81c7"
 
 [[package]]
 name = "bleak"
