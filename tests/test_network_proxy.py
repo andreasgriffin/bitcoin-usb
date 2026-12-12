@@ -55,3 +55,45 @@ def test_jade_never_uses_onion_without_remote_dns() -> None:
         jade_http_request(
             {"urls": ["http://server.onion/pin"], "method": "GET"}, ProxyInfo("localhost", 9050, "socks5")
         )
+
+
+def test_jade_usb_authentication_uses_proxy() -> None:
+    from hwilib.common import Chain
+
+    from bitcoin_usb.jade_ble_client import JadeUsbProxyClient
+
+    proxy = ProxyInfo("127.0.0.1", 9050)
+    jade = Mock()
+    jade.get_version_info.return_value = {"JADE_VERSION": "1.0.0", "JADE_STATE": "READY"}
+    jade.auth_user.return_value = True
+    with patch("bitcoin_usb.jade_ble_client.JadeAPI.create_serial", return_value=jade):
+        client = JadeUsbProxyClient("/dev/jade", Chain.MAIN, proxy)
+    callback = jade.auth_user.call_args.kwargs["http_request_fn"]
+    response = Mock()
+    response.json.return_value = {"ok": True}
+    with patch("bitcoin_usb.jade_network.requests.request", return_value=response) as request:
+        assert callback({"urls": ["https://example.com"], "method": "GET", "accept": "json"}) == {
+            "body": {"ok": True}
+        }
+    assert request.call_args.kwargs["proxies"] == proxy.get_requests_proxy_dict()
+    client.close()
+    jade.disconnect.assert_called_once()
+
+
+def test_proxy_discovery_does_not_use_hwi_jade_enumerator() -> None:
+    from types import SimpleNamespace
+
+    from hwilib.common import Chain
+
+    from bitcoin_usb import usb_gui
+
+    port = SimpleNamespace(device="/dev/jade", vid=0x10C4, pid=0xEA60)
+    with (
+        patch.object(usb_gui.list_ports, "comports", return_value=[port]),
+        patch.object(usb_gui.hwi_devices, "__all__", ["jade"]),
+        patch.object(usb_gui, "enumerate_trezor_thp_devices", return_value=[]),
+        patch.object(usb_gui.hwi_commands, "enumerate") as enumerate_hwi,
+    ):
+        devices = usb_gui.enumerate_available_devices(False, Chain.MAIN, ProxyInfo("localhost", 9050))
+    assert devices[0]["path"] == "/dev/jade"
+    enumerate_hwi.assert_not_called()
