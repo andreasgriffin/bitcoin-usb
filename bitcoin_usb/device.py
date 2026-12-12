@@ -10,6 +10,7 @@ import bdkpython as bdk
 import hwilib.commands as hwi_commands
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.signal_tracker import SignalProtocol
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from hwilib.common import Chain
 from hwilib.devices.bitbox02 import Bitbox02Client, CLINoiseConfig
 from hwilib.devices.bitbox02_lib import bitbox02
@@ -39,8 +40,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from bitcoin_usb.firmware.core import DEVICE_OPERATION_LOCK
 from bitcoin_usb.i18n import translate
-from bitcoin_usb.jade_ble_client import JadeBleClient
+from bitcoin_usb.jade_ble_client import JadeBleClient, JadeUsbProxyClient
 from bitcoin_usb.trezor_thp import TrezorThpClient, is_trezor_modern_device
 from bitcoin_usb.util import run_script
 
@@ -340,12 +342,14 @@ class USBDevice(BaseDevice, QObject):
         network: bdk.Network,
         loop_in_thread: LoopInThread | None = None,
         initalization_label: str = "",
+        proxy_info: ProxyInfo | None = None,
     ):
         QObject.__init__(self)
         BaseDevice.__init__(self, network=network)
         self.initalization_label = initalization_label
         self.selected_device = selected_device
-        self.lock = threading.Lock()
+        self.proxy_info = proxy_info
+        self.lock = DEVICE_OPERATION_LOCK
         self.loop_in_thread = loop_in_thread
         self.client: HardwareWalletClient | None = None
 
@@ -398,6 +402,11 @@ class USBDevice(BaseDevice, QObject):
                 serial_number=self.selected_device.get("bluetooth_serial_number"),
                 device_address=self.selected_device.get("bluetooth_address"),
                 chain=bdknetwork_to_chain(self.network),
+                proxy_info=self.proxy_info,
+            )
+        elif self.selected_device.get("type") == "jade" and self.proxy_info:
+            self.client = JadeUsbProxyClient(
+                self.selected_device["path"], bdknetwork_to_chain(self.network), self.proxy_info
             )
         elif is_trezor_modern_device(self.selected_device):
             self.client = TrezorThpClient(
@@ -421,24 +430,26 @@ class USBDevice(BaseDevice, QObject):
             trezor_features = None
 
         if trezor_features is not None:
-            filepath = Path(__file__).parent / "device_scripts" / "trezor_firmware.py"
-            if not filepath.exists():
-                logger.error(
-                    f"{filepath} could not be found. This file is necessary for initialization of trezor without prior firmware."
-                )
             if trezor_features.bootloader_mode:
+                filepath = Path(__file__).parent / "device_scripts" / "trezor_firmware.py"
                 if not filepath.exists():
-                    raise Exception(
+                    raise RuntimeError(
                         f"{filepath} could not be found. This file is necessary for initialization of trezor without prior firmware."
                     )
+                # The subprocess needs exclusive access to the USB transport.
+                if not isinstance(self.client, (TrezorClient, TrezorThpClient)):
+                    raise TypeError("Bootloader mode was reported by a non-Trezor client.")
+                self.client.close()
+                self.client = None
                 output, error = run_script(filepath, args=["--path", self.selected_device["path"]])
-                logger.debug(f"{filepath} returned {output=}")
-                # the error appears even if the firmware was instralled successfully.
-                # So do not raise an exception
-                logger.error(f"{filepath} returned {error=}")
+                logger.debug("%s returned output=%s", filepath, output)
+                # Some devices disconnect during a successful update. The legacy
+                # helper does not verify the installed version after reboot.
+                if error:
+                    logger.warning("%s returned error=%s", filepath, error)
                 raise RuntimeError(
                     self.tr(
-                        "The Trezor firmware update finished and the device rebooted. "
+                        "The Trezor firmware installation attempt finished. "
                         "Please reconnect the device and try again."
                     )
                 )
@@ -470,18 +481,27 @@ class USBDevice(BaseDevice, QObject):
                     self.write_down_seed_ask_until_success(self.client)
 
     def __enter__(self):
-        self.lock.acquire()
+        if not self.lock.acquire(blocking=False):
+            raise RuntimeError(self.tr("Another hardware wallet operation is active."))
         try:
             self._init_client()
             return self
-        except Exception:
-            self.lock.release()
+        except BaseException:
+            try:
+                if self.client:
+                    self.client.close()
+            except Exception:
+                logger.debug("Could not close failed device connection", exc_info=True)
+            finally:
+                self.lock.release()
             raise
 
     def __exit__(self, exc_type, exc_value, traceback):
-        if self.client:
-            self.client.close()
-        self.lock.release()
+        try:
+            if self.client:
+                self.client.close()
+        finally:
+            self.lock.release()
         # Handle exceptions if necessary
         if exc_type is not None:
             logger.debug("Device operation failed: %s", exc_value)

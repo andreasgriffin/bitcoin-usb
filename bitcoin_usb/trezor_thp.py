@@ -21,7 +21,7 @@ from hwilib.key import ExtendedKey
 from hwilib.psbt import PSBT
 from PyQt6 import sip
 from PyQt6.QtCore import Q_ARG, QCoreApplication, QMetaObject, QObject, Qt, QThread, pyqtSlot
-from PyQt6.QtWidgets import QInputDialog, QLineEdit
+from PyQt6.QtWidgets import QApplication, QInputDialog, QLineEdit
 from trezorlib import device, messages
 from trezorlib.client import AppManifest, PassphraseSetting, TrezorClient
 from trezorlib.client import get_client as trezorlib_get_client
@@ -145,7 +145,10 @@ def enumerate_trezor_thp_devices() -> list[dict[str, Any]]:
 
 
 def _show_text_dialog(title: str, label: str, echo: QLineEdit.EchoMode = QLineEdit.EchoMode.Normal) -> str:
-    text, accepted = QInputDialog.getText(None, title, label, echo)
+    # The firmware progress dialog is application-modal. Parent the prompt to it
+    # (or to the active device dialog) so it can receive keyboard input.
+    parent = QApplication.activeModalWidget()
+    text, accepted = QInputDialog.getText(parent, title, label, echo)
     if not accepted:
         raise ActionCanceledError(f"{title} canceled")
 
@@ -273,13 +276,15 @@ class TrezorThpClient(HardwareWalletClient):
         password: str | None = None,
         expert: bool = False,
         chain: Chain = Chain.MAIN,
+        prefix_search: bool = True,
     ) -> None:
         normalized_password = "" if password is None else password
         super().__init__(path, normalized_password, expert, chain)
-        self.client = self._create_client()
+        self.prefix_search = prefix_search
+        self.client: TrezorClient = self._create_client()
         self.type = "Trezor"
 
-    def _create_client(self):
+    def _create_client(self) -> TrezorClient:
         credentials: Sequence[Credential] = ()
         cached = _PAIRING_CREDENTIALS.get(self.path)
         if cached is not None:
@@ -290,20 +295,23 @@ class TrezorThpClient(HardwareWalletClient):
             credentials=credentials,
             pin_callback=_request_pin,
         )
-        transport = trezorlib_get_transport(self.path, prefix_search=True)
-        client = trezorlib_get_client(app, transport)
+        transport = trezorlib_get_transport(self.path, prefix_search=self.prefix_search)
+        try:
+            client = trezorlib_get_client(app, transport)
+            if client.pairing.is_paired():
+                return client
 
-        if client.pairing.is_paired():
+            credential = default_pairing_flow(
+                client.pairing,
+                code_entry_callback=_request_pairing_code,
+                request_credential=True,
+            )
+            if credential is not None:
+                _PAIRING_CREDENTIALS[self.path] = credential
             return client
-
-        credential = default_pairing_flow(
-            client.pairing,
-            code_entry_callback=_request_pairing_code,
-            request_credential=True,
-        )
-        if credential is not None:
-            _PAIRING_CREDENTIALS[self.path] = credential
-        return client
+        except BaseException:
+            transport.close()
+            raise
 
     @property
     def features(self) -> messages.Features:
