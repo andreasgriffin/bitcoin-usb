@@ -6,6 +6,9 @@ from bitcoin_safe_lib.gui.qt.spinning_button import SpinningButton
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
@@ -24,38 +27,40 @@ class ToolGui(QMainWindow):
     def __init__(self, network: bdk.Network, loop_in_thread: LoopInThread):
         super().__init__()
         self.setWindowTitle(self.tr("USB Signer Tools"))
+        self.resize(760, 650)
         self.usb = USBGui(network=network, loop_in_thread=loop_in_thread)
 
         main_widget = QWidget()
         main_widget_layout = QVBoxLayout(main_widget)
         self.setCentralWidget(main_widget)
 
+        controls_layout = QHBoxLayout()
+        main_widget_layout.addLayout(controls_layout)
+        network_label = QLabel(self.tr("Network:"), self)
+        controls_layout.addWidget(network_label)
         self.combo_network = QComboBox(self)
         for n in bdk.Network:
             self.combo_network.addItem(n.name, userData=n)
         self.combo_network.setCurrentText(network.name)
-        main_widget_layout.addWidget(self.combo_network)
-
-        # Create a tab widget and set it as the central widget
-        tab_widget = QTabWidget(self)
-        main_widget_layout.addWidget(tab_widget)
-
-        # Tab 0: Unlock
-        unlock_tab = QWidget()
-        unlock_layout = QVBoxLayout(unlock_tab)
+        network_label.setBuddy(self.combo_network)
+        controls_layout.addWidget(self.combo_network)
+        controls_layout.addStretch()
         button = SpinningButton(
             text=self.tr("Unlock Devices"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=unlock_tab,
+            parent=main_widget,
         )
         button.clicked.connect(self.on_button_unlock_clicked)
-        unlock_layout.addWidget(button)
-        tab_widget.addTab(unlock_tab, self.tr("Unlock"))
+        controls_layout.addWidget(button)
 
-        # Tab 1: XPUBs
-        xpubs_tab = QWidget()
-        xpubs_layout = QVBoxLayout(xpubs_tab)
-        self.xpub_account_index_spin_box = QSpinBox(xpubs_tab)
+        tab_widget = QTabWidget(self)
+        main_widget_layout.addWidget(tab_widget)
+
+        wallet_tab = QWidget()
+        wallet_layout = QVBoxLayout(wallet_tab)
+        xpubs_group = QGroupBox(self.tr("XPUBs"), wallet_tab)
+        xpubs_layout = QVBoxLayout(xpubs_group)
+        self.xpub_account_index_spin_box = QSpinBox(xpubs_group)
         self.xpub_account_index_spin_box.setMinimum(0)
         self.xpub_account_index_spin_box.setValue(0)
         self.xpub_account_index_spin_box.setPrefix(self.tr("Account index: "))
@@ -63,16 +68,38 @@ class ToolGui(QMainWindow):
         self.button = SpinningButton(
             text=self.tr("Get xpubs"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=xpubs_tab,
+            parent=xpubs_group,
         )
         self.button.clicked.connect(self.on_button_xpubs_clicked)
         xpubs_layout.addWidget(self.button)
-        self.xpubs_text_edit = QTextEdit(xpubs_tab)
+        self.xpubs_text_edit = QTextEdit(xpubs_group)
         self.xpubs_text_edit.setReadOnly(True)
         xpubs_layout.addWidget(self.xpubs_text_edit)
-        tab_widget.addTab(xpubs_tab, self.tr("XPUBs"))
+        wallet_layout.addWidget(xpubs_group)
 
-        # Tab 2: PSBT
+        address_group = QGroupBox(self.tr("Display address"), wallet_tab)
+        address_layout = QVBoxLayout(address_group)
+        self.descriptor_text_edit = QTextEdit(address_group)
+        self.descriptor_text_edit.setPlaceholderText(
+            self.tr("Paste your address descriptor, e.g. wpkh([fingerprint/84'/0'/0']xpub/0/0)")
+        )
+        address_layout.addWidget(self.descriptor_text_edit)
+        self.display_address_button = SpinningButton(
+            text=self.tr("Display Address"),
+            signal_stop_spinning=self.usb.signal_end_hwi_blocker,
+            parent=address_group,
+        )
+        self.display_address_button.clicked.connect(self.display_address)
+        address_layout.addWidget(self.display_address_button)
+        wallet_layout.addWidget(address_group)
+        tab_widget.addTab(wallet_tab, self.tr("Wallet"))
+
+        sign_tab = QWidget()
+        sign_layout = QVBoxLayout(sign_tab)
+        sign_tabs = QTabWidget(sign_tab)
+        sign_layout.addWidget(sign_tabs)
+        tab_widget.addTab(sign_tab, self.tr("Sign"))
+
         psbt_tab = QWidget()
         psbt_layout = QVBoxLayout(psbt_tab)
         self.psbt_text_edit = QTextEdit(psbt_tab)
@@ -85,9 +112,8 @@ class ToolGui(QMainWindow):
         )
         self.psbt_button.clicked.connect(self.sign)
         psbt_layout.addWidget(self.psbt_button)
-        tab_widget.addTab(psbt_tab, self.tr("PSBT"))
+        sign_tabs.addTab(psbt_tab, self.tr("Transaction (PSBT)"))
 
-        # Tab 3: Message Signing
         message_tab = QWidget()
         message_layout = QVBoxLayout(message_tab)
         self.message_text_edit = QTextEdit(message_tab)
@@ -104,66 +130,48 @@ class ToolGui(QMainWindow):
         )
         self.sign_message_button.clicked.connect(self.sign_message)
         message_layout.addWidget(self.sign_message_button)
-        tab_widget.addTab(message_tab, self.tr("Sign Message"))
+        sign_tabs.addTab(message_tab, self.tr("Message"))
 
-        # Tab 4: Show Address
-        address_tab = QWidget()
-        address_tab_layout = QVBoxLayout(address_tab)
-        self.descriptor_text_edit = QTextEdit(address_tab)
-        self.descriptor_text_edit.setPlaceholderText(
-            self.tr("Paste your address descriptor, .e.g. wpkh([fingerprint/84'/0'/0']xpub/0/0)")
-        )
-        address_tab_layout.addWidget(self.descriptor_text_edit)
-        self.display_address_button = SpinningButton(
-            text=self.tr("Display Address"),
-            signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=address_tab,
-        )
-        self.display_address_button.clicked.connect(self.display_address)
-        address_tab_layout.addWidget(self.display_address_button)
-        tab_widget.addTab(address_tab, self.tr("Display Address"))
+        device_tab = QWidget()
+        device_layout = QVBoxLayout(device_tab)
+        firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
+        firmware_layout = QVBoxLayout(firmware_group)
+        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_group)
+        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
+        firmware_layout.addWidget(firmware_button)
+        device_layout.addWidget(firmware_group)
 
-        # Tab 5: Wipe device
-        wipe_tab = QWidget()
-        wipe_tab_layout = QVBoxLayout(wipe_tab)
-        self.wipe_button = SpinningButton(
-            text=self.tr("Wipe Device"),
-            signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=wipe_tab,
-        )
-        self.wipe_button.clicked.connect(self.wipe_device)
-        wipe_tab_layout.addWidget(self.wipe_button)
-        tab_widget.addTab(wipe_tab, self.tr("Wipe Device"))
-
-        # Tab 6: Show seed
-        show_seed_tab = QWidget()
-        show_seed_tab_layout = QVBoxLayout(show_seed_tab)
+        recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
+        recovery_layout = QVBoxLayout(recovery_group)
         self.show_seed_button = SpinningButton(
             text=self.tr("Show Seed"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=show_seed_tab,
+            parent=recovery_group,
         )
         self.show_seed_button.clicked.connect(self.write_down_seed)
-        show_seed_tab_layout.addWidget(self.show_seed_button)
-        tab_widget.addTab(show_seed_tab, self.tr("Show Seed"))
+        recovery_layout.addWidget(self.show_seed_button)
+        device_layout.addWidget(recovery_group)
 
-        firmware_tab = QWidget()
-        firmware_layout = QVBoxLayout(firmware_tab)
-        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_tab)
-        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
-        firmware_layout.addWidget(firmware_button)
-        tab_widget.addTab(firmware_tab, self.tr("Firmware Update"))
+        reset_group = QGroupBox(self.tr("Reset"), device_tab)
+        reset_layout = QVBoxLayout(reset_group)
+        self.wipe_button = SpinningButton(
+            text=self.tr("Wipe Device"),
+            signal_stop_spinning=self.usb.signal_end_hwi_blocker,
+            parent=reset_group,
+        )
+        self.wipe_button.clicked.connect(self.wipe_device)
+        reset_layout.addWidget(self.wipe_button)
+        device_layout.addWidget(reset_group)
 
-        # Tab 7: udev
         if platform.system() == "Linux":
-            udev_tab = QWidget()
-            udev_tab_layout = QVBoxLayout(udev_tab)
-            self.udev_button = QPushButton(self.tr("Install udev rules"), udev_tab)
+            system_group = QGroupBox(self.tr("System"), device_tab)
+            system_layout = QVBoxLayout(system_group)
+            self.udev_button = QPushButton(self.tr("Install udev rules"), system_group)
             self.udev_button.clicked.connect(self.install_udev)
-            udev_tab_layout.addWidget(self.udev_button)
-            tab_widget.addTab(udev_tab, ("udev"))
-
-        # Initialize the network selection
+            system_layout.addWidget(self.udev_button)
+            device_layout.addWidget(system_group)
+        device_layout.addStretch()
+        tab_widget.addTab(device_tab, self.tr("Device"))
 
         self.combo_network.currentIndexChanged.connect(self.set_network)
 
