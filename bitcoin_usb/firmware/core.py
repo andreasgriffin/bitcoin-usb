@@ -121,12 +121,16 @@ def download(
     return bytes(data)
 
 
-def poll[T](probe: Callable[[], T | None], description: str, timeout: float = 60) -> T:
+def poll[T](
+    probe: Callable[[], T | None], description: str, timeout: float = 60, progress: Progress | None = None
+) -> T:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = probe()
         if result is not None:
             return result
+        if progress is not None:
+            progress(f"Waiting for {description}", None)
         time.sleep(0.5)
     raise RuntimeError(
         f"Could not confirm {description}. Reconnect and check manually; do not retry blindly."

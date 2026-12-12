@@ -137,7 +137,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
                 raise RuntimeError("A different Jade was detected during firmware verification.")
             return result if result[2] != current else None
 
-        if poll(probe, "Jade installed firmware") != (board, config, target, mac):
+        if poll(probe, "Jade installed firmware", progress=report) != (board, config, target, mac):
             raise RuntimeError("Jade reported an unexpected board, configuration or version.")
 
     return UpdatePlan(

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from bitcoin_usb.firmware import bitbox02
+from bitcoin_usb.firmware import bitbox02, core
 
 
 def progress(message: str, percent: int | None) -> None:
@@ -155,7 +155,10 @@ def upgrade(request: pytest.FixtureRequest) -> Any:
 def test_single_device_update(upgrade: Any) -> None:
     plan = bitbox02.prepare("1-2:1.0", progress)
     upgrade.release.assert_called_once_with([], upgrade.edition, upgrade.asset_product)
-    plan.install(progress)
+    with patch.object(bitbox02, "poll", wraps=core.poll) as poll:
+        plan.install(progress)
+    assert len(poll.call_args_list) == 2
+    assert all(call.kwargs["progress"] is progress for call in poll.call_args_list)
     upgrade.boot.flash_signed_firmware.assert_called_once()
     upgrade.boot.reboot.assert_called_once()
 

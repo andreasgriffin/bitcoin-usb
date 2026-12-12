@@ -173,7 +173,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
                 return None
             return candidates[0]
 
-        boot_info = poll(boot_probe, "BitBox02 bootloader", timeout=30)
+        boot_info = poll(boot_probe, "BitBox02 bootloader", timeout=30, progress=report)
         if boot_info["product_string"] != expected_boot:
             raise ValueError("BitBox02 bootloader edition mismatch.")
         handle = hid.device()
@@ -215,7 +215,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
             reported = _version(result)
             return (result["product_string"], reported) if reported != current else None
 
-        if poll(normal_probe, "BitBox02 installed firmware") != (product, target):
+        if poll(normal_probe, "BitBox02 installed firmware", progress=report) != (product, target):
             raise RuntimeError("BitBox02 reported an unexpected edition or firmware version.")
 
     return UpdatePlan(

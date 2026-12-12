@@ -1,10 +1,15 @@
 """Firmware selection and safety checks without physical hardware."""
 
 import hashlib
+import threading
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import Mock, patch
 
 import pytest
+from PyQt6.QtCore import QCoreApplication, QTimer
 
-from bitcoin_usb.firmware import core, jade, trezor
+from bitcoin_usb.firmware import core, dialog, jade, trezor
 
 
 def test_single_device_required():
@@ -48,6 +53,28 @@ def test_exclusive_operation_releases_lock_on_failure():
 def test_poll_does_not_report_success_if_device_absent():
     with pytest.raises(RuntimeError, match="Could not confirm"):
         core.poll(lambda: None, "installed version", timeout=0)
+
+
+def test_macos_poll_processes_qt_events_on_device_thread() -> None:
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        app = QCoreApplication([])
+    events: list[int] = []
+    label = Mock()
+    progress_dialog = cast(dialog.FirmwareProgress, SimpleNamespace(label=label, bar=Mock()))
+    QTimer.singleShot(0, lambda: events.append(threading.get_ident()))
+
+    def probe() -> str | None:
+        return "ready" if events else None
+
+    def progress(message: str, percent: int | None) -> None:
+        dialog.FirmwareProgress._progress(progress_dialog, message, percent)
+
+    with patch.object(dialog.platform, "system", return_value="Darwin"), patch.object(core.time, "sleep"):
+        assert core.poll(probe, "device restart", timeout=2, progress=progress) == "ready"
+    assert events == [threading.get_ident()]
+    label.setText.assert_called_with("Waiting for device restart")
+    assert app is QCoreApplication.instance()
 
 
 def test_trezor_select_latest_matching_edition():

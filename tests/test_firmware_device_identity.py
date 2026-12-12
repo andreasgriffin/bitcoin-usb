@@ -3,13 +3,13 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from bitcoin_usb import device
-from bitcoin_usb.firmware import bitbox02, dialog, jade, trezor
+from bitcoin_usb.firmware import bitbox02, core, dialog, jade, trezor
 
 
 def jade_info(mac: Any = "246F288F6364", version: str = "1.0.0") -> dict[str, Any]:
@@ -62,6 +62,7 @@ def test_jade_update_requires_same_hardware(
         "fwhash": "b" * 64,
         "fwsize": 10,
     }
+    report = Mock(wraps=progress)
     with (
         patch.object(bitbox02, "_connected_devices", side_effect=AssertionError("unexpected BitBox scan")),
         patch.object(trezor, "_paths", side_effect=AssertionError("unexpected Trezor scan")),
@@ -70,14 +71,17 @@ def test_jade_update_requires_same_hardware(
         patch.object(jade, "download", side_effect=[b"{}", b"image"]),
         patch.object(jade, "_select_release", return_value=release),
         patch.object(jade, "verify_sha256"),
+        patch.object(jade, "poll", wraps=core.poll) as poll,
     ):
         plan = jade.prepare("/dev/jade", progress)
         if expected_error:
             with pytest.raises((RuntimeError, ValueError), match=expected_error):
-                plan.install(progress)
+                plan.install(report)
         else:
-            plan.install(progress)
+            plan.install(report)
     assert connection.ota_update.call_count == uploads
+    if uploads:
+        assert poll.call_args.kwargs["progress"] is report
     assert ports.call_count == (4 if uploads else 2)
 
 

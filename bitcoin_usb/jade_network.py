@@ -16,7 +16,7 @@ def jade_http_request(params: dict[str, Any], proxy_info: ProxyInfo) -> dict[str
     urls = params["urls"]
     onion_urls = [url for url in urls if (urlsplit(url).hostname or "").endswith(".onion")]
     clearnet_urls = [url for url in urls if url not in onion_urls]
-    candidates = onion_urls + clearnet_urls if proxy_info.scheme.endswith("h") else clearnet_urls
+    candidates = onion_urls + clearnet_urls if proxy_info.scheme == "socks5h" else clearnet_urls
     if not candidates:
         raise ValueError("Jade did not supply a URL compatible with the proxy.")
     method = params["method"]

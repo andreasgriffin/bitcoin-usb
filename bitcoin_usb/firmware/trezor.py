@@ -183,7 +183,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
                 return None
 
         try:
-            poll(boot_probe, "automatic Trezor bootloader entry", timeout=60)
+            poll(boot_probe, "automatic Trezor bootloader entry", timeout=60, progress=report)
         except MultipleFirmwareDevices:
             raise
         except RuntimeError as exc:
@@ -233,7 +233,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
 
         # Retry connection/session setup only; once flashing starts, always
         # proceed to version verification rather than retrying the upload.
-        poll(flash_when_ready, "Trezor bootloader ready for upload", timeout=30)
+        poll(flash_when_ready, "Trezor bootloader ready for upload", timeout=30, progress=report)
         report("Waiting for Trezor to restart and verify its firmware", None)
 
         def normal_probe():
@@ -248,7 +248,9 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
                 return None
 
         try:
-            verified_id, installed = poll(normal_probe, "automatic Trezor restart", timeout=90)
+            verified_id, installed = poll(
+                normal_probe, "automatic Trezor restart", timeout=90, progress=report
+            )
         except MultipleFirmwareDevices:
             raise
         except RuntimeError as exc:

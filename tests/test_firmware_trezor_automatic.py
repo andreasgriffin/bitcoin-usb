@@ -101,7 +101,11 @@ def test_automatic_upgrade_requests_reboot_only_after_confirmation(upgrade):
     trezor.device.reboot_to_bootloader.assert_not_called()
     trezor.firmware.update.assert_not_called()
 
-    plan.install(Mock())
+    report = Mock()
+    with patch.object(trezor, "poll", wraps=core.poll) as poll:
+        plan.install(report)
+    assert len(poll.call_args_list) == 3
+    assert all(call.kwargs["progress"] is report for call in poll.call_args_list)
 
     trezor.device.reboot_to_bootloader.assert_called_once_with(
         upgrade.current.get_session.return_value,
@@ -132,7 +136,7 @@ def test_image_version_mismatch_rejected_before_confirmation(upgrade):
 def test_missing_automatic_bootloader_does_not_flash(upgrade, monkeypatch):
     plan = trezor.prepare(upgrade.path, Mock())
 
-    def failed_poll(_probe, _description, timeout):
+    def failed_poll(_probe, _description, timeout, progress=None):
         raise RuntimeError("timeout")
 
     monkeypatch.setattr(trezor, "poll", failed_poll)
@@ -332,7 +336,7 @@ def test_persistent_usb_error_before_upload_does_not_flash(upgrade, monkeypatch)
     plan = trezor.prepare(upgrade.path, Mock())
     upgrade.bootloader.get_session.side_effect = trezor.USBErrorIO()
 
-    def immediate_poll(probe, description, timeout):
+    def immediate_poll(probe, description, timeout, progress=None):
         for _ in range(2):
             result = probe()
             if result is not None:
@@ -365,7 +369,7 @@ def test_reboot_error_without_bootloader_never_flashes(upgrade, monkeypatch):
     plan = trezor.prepare(upgrade.path, Mock())
     trezor.device.reboot_to_bootloader.side_effect = trezor.USBErrorIO()
 
-    def immediate_poll(probe, description, timeout):
+    def immediate_poll(probe, description, timeout, progress=None):
         assert probe() is None
         raise RuntimeError("timeout")
 

@@ -50,10 +50,27 @@ def test_jade_auth_prefers_onion_with_remote_dns() -> None:
     assert request.call_args.kwargs["proxies"] == proxy.get_requests_proxy_dict()
 
 
-def test_jade_never_uses_onion_without_remote_dns() -> None:
+@pytest.mark.parametrize("scheme", ["http", "https", "socks4", "socks5"])
+def test_jade_uses_clearnet_with_non_socks5h_proxy(scheme: str) -> None:
+    proxy = ProxyInfo("127.0.0.1", 9050, scheme)
+    response = Mock()
+    response.json.return_value = {"ok": True}
+    params = {
+        "urls": ["http://server.onion/pin", "https://example.com/pin"],
+        "method": "GET",
+        "accept": "json",
+    }
+    with patch("bitcoin_usb.jade_network.requests.request", return_value=response) as request:
+        assert jade_http_request(params, proxy) == {"body": {"ok": True}}
+    assert request.call_args.args == ("GET", "https://example.com/pin")
+    assert request.call_args.kwargs["proxies"] == proxy.get_requests_proxy_dict()
+
+
+@pytest.mark.parametrize("scheme", ["http", "https", "socks4", "socks5"])
+def test_jade_never_uses_onion_without_remote_dns(scheme: str) -> None:
     with pytest.raises(ValueError, match="compatible"):
         jade_http_request(
-            {"urls": ["http://server.onion/pin"], "method": "GET"}, ProxyInfo("localhost", 9050, "socks5")
+            {"urls": ["http://server.onion/pin"], "method": "GET"}, ProxyInfo("localhost", 9050, scheme)
         )
 
 
