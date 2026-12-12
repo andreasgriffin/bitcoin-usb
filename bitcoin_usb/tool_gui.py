@@ -133,15 +133,6 @@ class ToolGui(QMainWindow):
 
         device_tab = QWidget()
         device_layout = QVBoxLayout(device_tab)
-        firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
-        firmware_layout = QVBoxLayout(firmware_group)
-        firmware_button = QPushButton(
-            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
-        )
-        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
-        firmware_layout.addWidget(firmware_button)
-        device_layout.addWidget(firmware_group)
-
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
         recovery_layout = QVBoxLayout(recovery_group)
         self.show_seed_button = SpinningButton(
@@ -172,6 +163,12 @@ class ToolGui(QMainWindow):
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
         device_layout.addStretch()
+        firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
+        firmware_layout = QVBoxLayout(firmware_group)
+        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_group)
+        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
+        firmware_layout.addWidget(firmware_button)
+        device_layout.addWidget(firmware_group)
         tab_widget.addTab(device_tab, self.tr("Device"))
 
         self.combo_network.currentIndexChanged.connect(self.set_network)

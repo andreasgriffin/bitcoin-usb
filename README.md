@@ -14,7 +14,7 @@
 
 ### Experimental USB firmware updates
 
-The demo's **Device → Firmware** update button calls `USBGui.update_firmware(parent)`.
+The demo's **Device → Firmware (experimental)** update button calls `USBGui.update_firmware(parent)`.
 See [firmware update scope, safety, and hardware test checklist](docs/firmware-update.md).
 
 ### Demo

@@ -41,7 +41,7 @@ enumeration. Close other wallet software.
 
 ## Integration
 
-`python demo.py` → Device → Firmware → select the connected USB device. The same
+`python demo.py` → Device → Firmware (experimental) → select the connected USB device. The same
 `DeviceDialog` used for xpub operations is reused, with Bluetooth and emulators
 excluded. The dialog displays the current and latest stable firmware versions
 and asks for one explicit upgrade confirmation. No manufacturer, edition, version,
