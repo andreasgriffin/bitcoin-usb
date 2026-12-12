@@ -50,18 +50,51 @@ def test_multiple_devices_rejected_before_preparation(normal_count: int, boot_co
         bitbox02._normal_device()
 
 
-@pytest.fixture
-def upgrade() -> Any:
-    info = {"path": b"1-2:1.0", "serial_number": "firmware", "product_string": bitbox02.devices.BITBOX02BTC}
+@pytest.fixture(
+    params=[
+        (
+            bitbox02.devices.BITBOX02BTC,
+            bitbox02.devices.BB02BTC_BOOTLOADER,
+            bitbox02.bl.SIGDATA_MAGIC_BITBOX02_BTCONLY,
+            "bitbox02",
+            "btconly",
+        ),
+        (
+            bitbox02.devices.BITBOX02MULTI,
+            bitbox02.devices.BB02MULTI_BOOTLOADER,
+            bitbox02.bl.SIGDATA_MAGIC_BITBOX02_MULTI,
+            "bitbox02",
+            "multi",
+        ),
+        (
+            bitbox02.devices.BITBOX02PLUS_BTC,
+            bitbox02.devices.BITBOX02PLUS_BTC_BOOTLOADER,
+            bitbox02.bl.SIGDATA_MAGIC_BITBOX02PLUS_BTCONLY,
+            "bitbox02nova",
+            "btconly",
+        ),
+        (
+            bitbox02.devices.BITBOX02PLUS_MULTI,
+            bitbox02.devices.BITBOX02PLUS_MULTI_BOOTLOADER,
+            bitbox02.bl.SIGDATA_MAGIC_BITBOX02PLUS_MULTI,
+            "bitbox02nova",
+            "multi",
+        ),
+    ],
+    ids=["bitbox02-btc", "bitbox02-multi", "nova-btc", "nova-multi"],
+)
+def upgrade(request: pytest.FixtureRequest) -> Any:
+    product, boot_product, magic, asset_product, edition = request.param
+    info = {"path": b"1-2:1.0", "serial_number": "firmware", "product_string": product}
     boot_info = {
         "path": b"1-2:1.1",
         "serial_number": "bootloader",
-        "product_string": bitbox02.devices.BB02BTC_BOOTLOADER,
+        "product_string": boot_product,
     }
     updated = {
         "path": b"1-2:1.0",
         "serial_number": "new firmware",
-        "product_string": bitbox02.devices.BITBOX02BTC,
+        "product_string": product,
     }
     sigdata = bytearray(bitbox02.bl.SIGNING_PUBKEYS_DATA_LEN + 4)
     struct.pack_into("<I", sigdata, 0, 1)
@@ -69,14 +102,14 @@ def upgrade() -> Any:
     client = MagicMock()
     client.init.return_value.reboot.return_value = True
     boot = MagicMock()
-    boot.expected_magic = bitbox02.bl.SIGDATA_MAGIC_BITBOX02_BTCONLY
+    boot.expected_magic = magic
     boot.version = "1.2.3"
     boot.versions.return_value = (57, 1)
     with ExitStack() as stack:
         stack.enter_context(patch.object(bitbox02, "_normal_device", return_value=info))
         stack.enter_context(patch.object(bitbox02, "_version", side_effect=["9.28.0", "9.29.0"]))
         stack.enter_context(patch.object(bitbox02, "download", side_effect=[b"[]", b"image"]))
-        stack.enter_context(
+        release = stack.enter_context(
             patch.object(bitbox02, "_select_release", return_value=("9.29.0", "url", "a" * 64))
         )
         stack.enter_context(patch.object(bitbox02, "verify_sha256"))
@@ -113,14 +146,48 @@ def upgrade() -> Any:
             boot=boot,
             hid=hid,
             transport=transport,
+            release=release,
+            asset_product=asset_product,
+            edition=edition,
         )
 
 
 def test_single_device_update(upgrade: Any) -> None:
     plan = bitbox02.prepare("1-2:1.0", progress)
+    upgrade.release.assert_called_once_with([], upgrade.edition, upgrade.asset_product)
     plan.install(progress)
     upgrade.boot.flash_signed_firmware.assert_called_once()
     upgrade.boot.reboot.assert_called_once()
+
+
+def test_wrong_product_firmware_is_rejected_before_reboot(upgrade: Any) -> None:
+    wrong_magic = (
+        bitbox02.bl.SIGDATA_MAGIC_BITBOX02_MULTI
+        if upgrade.boot.expected_magic != bitbox02.bl.SIGDATA_MAGIC_BITBOX02_MULTI
+        else bitbox02.bl.SIGDATA_MAGIC_BITBOX02PLUS_MULTI
+    )
+    with patch.object(bitbox02.bl, "parse_signed_firmware", return_value=(wrong_magic, b"\x01", b"payload")):
+        with pytest.raises(ValueError, match="edition mismatch"):
+            bitbox02.prepare("1-2:1.0", progress)
+    upgrade.client.init.assert_not_called()
+    upgrade.boot.flash_signed_firmware.assert_not_called()
+
+
+def test_wrong_product_bootloader_is_rejected_before_flashing(upgrade: Any) -> None:
+    plan = bitbox02.prepare("1-2:1.0", progress)
+    upgrade.boot_info["product_string"] = "different bootloader"
+    with pytest.raises(ValueError, match="bootloader edition mismatch"):
+        plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_not_called()
+
+
+def test_wrong_bootloader_firmware_magic_is_rejected_before_flashing(upgrade: Any) -> None:
+    plan = bitbox02.prepare("1-2:1.0", progress)
+    upgrade.boot.expected_magic = b"wrong"
+    with pytest.raises(ValueError, match="bootloader does not match firmware"):
+        plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_not_called()
+    upgrade.transport.return_value.close.assert_called_once()
 
 
 @pytest.mark.parametrize(

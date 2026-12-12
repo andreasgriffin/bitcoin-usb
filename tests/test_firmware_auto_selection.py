@@ -5,14 +5,14 @@ import pytest
 from bitcoin_usb.firmware import bitbox02, core, dialog, jade, trezor
 
 
-def _release(target, edition="btconly", prerelease=False, digest="a" * 64):
+def _release(target, edition="btconly", prerelease=False, digest="a" * 64, product="bitbox02"):
     return {
         "tag_name": f"firmware/v{target}",
         "draft": False,
         "prerelease": prerelease,
         "assets": [
             {
-                "name": f"firmware-bitbox02-{edition}.v{target}.signed.bin",
+                "name": f"firmware-{product}-{edition}.v{target}.signed.bin",
                 "digest": f"sha256:{digest}",
             }
         ],
@@ -37,6 +37,19 @@ def test_bitbox_latest_stable_edition():
 def test_bitbox_latest_invalid_digest_fails_closed():
     with pytest.raises(ValueError, match="SHA-256"):
         bitbox02._select_release([_release("9.9.0"), _release("9.10.0", digest="bad")], "btconly")
+
+
+@pytest.mark.parametrize("edition", ["btconly", "multi"])
+def test_bitbox_nova_selects_only_its_own_edition(edition: str) -> None:
+    releases = [
+        _release("9.28.0", edition=edition, product="bitbox02nova"),
+        _release("9.29.0", edition=edition, product="bitbox02nova"),
+        _release("9.30.0", edition=edition, product="bitbox02"),
+    ]
+    target, url, digest = bitbox02._select_release(releases, edition, "bitbox02nova")
+    assert target == "9.29.0"
+    assert url.endswith(f"/firmware-bitbox02nova-{edition}.v9.29.0.signed.bin")
+    assert digest == "a" * 64
 
 
 def test_equal_version_is_up_to_date():

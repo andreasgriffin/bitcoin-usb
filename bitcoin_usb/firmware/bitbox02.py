@@ -1,8 +1,8 @@
-"""BitBox02: latest official signed release, USB bootloader.
+"""BitBox02 and BitBox02 Nova: latest official signed release, USB bootloader.
 
 The BitBox bootloader verifies manufacturer signatures on device. The host
 checks the container, edition and official GitHub release asset digest before
-allowing an erase. Nova radio firmware and recovery are not handled here.
+allowing an erase. Bluetooth updates and recovery are not handled here.
 """
 
 import json
@@ -42,7 +42,7 @@ class FirmwareNoiseConfig(DialogNoiseConfig):
         super().attestation_check(result)
 
 
-def _select_release(releases, edition: str) -> tuple[str, str, str]:
+def _select_release(releases, edition: str, product: str = "bitbox02") -> tuple[str, str, str]:
     candidates = []
     for release in releases:
         if release.get("draft") or release.get("prerelease"):
@@ -52,7 +52,7 @@ def _select_release(releases, edition: str) -> tuple[str, str, str]:
         if not match:
             continue
         target = match.group(1)
-        name = f"firmware-bitbox02-{edition}.v{target}.signed.bin"
+        name = f"firmware-{product}-{edition}.v{target}.signed.bin"
         url = f"https://github.com/{RELEASE_REPOSITORY}/releases/download/{tag}/{name}"
         for asset in release.get("assets", []):
             if asset.get("name") == name:
@@ -107,16 +107,38 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
         raise RuntimeError("Selected BitBox02 USB path is no longer available.")
     product = info["product_string"]
     editions = {
-        devices.BITBOX02BTC: (devices.BB02BTC_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_BTCONLY, "btconly"),
-        devices.BITBOX02MULTI: (devices.BB02MULTI_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_MULTI, "multi"),
+        devices.BITBOX02BTC: (
+            devices.BB02BTC_BOOTLOADER,
+            bl.SIGDATA_MAGIC_BITBOX02_BTCONLY,
+            "bitbox02",
+            "btconly",
+        ),
+        devices.BITBOX02MULTI: (
+            devices.BB02MULTI_BOOTLOADER,
+            bl.SIGDATA_MAGIC_BITBOX02_MULTI,
+            "bitbox02",
+            "multi",
+        ),
+        devices.BITBOX02PLUS_BTC: (
+            devices.BITBOX02PLUS_BTC_BOOTLOADER,
+            bl.SIGDATA_MAGIC_BITBOX02PLUS_BTCONLY,
+            "bitbox02nova",
+            "btconly",
+        ),
+        devices.BITBOX02PLUS_MULTI: (
+            devices.BITBOX02PLUS_MULTI_BOOTLOADER,
+            bl.SIGDATA_MAGIC_BITBOX02PLUS_MULTI,
+            "bitbox02nova",
+            "multi",
+        ),
     }
     if product not in editions:
-        raise ValueError("Only BitBox02 Bitcoin-only and Multi editions are supported.")
-    expected_boot, expected_magic, edition = editions[product]
+        raise ValueError("Only BitBox02 and BitBox02 Nova Bitcoin-only and Multi editions are supported.")
+    expected_boot, expected_magic, asset_product, edition = editions[product]
     current = _version(info)
     progress("Downloading official BitBox02 release metadata", None)
     releases = json.loads(download(RELEASES_URL, "api.github.com", proxy_info=proxy_info))
-    target, url, digest = _select_release(releases, edition)
+    target, url, digest = _select_release(releases, edition, asset_product)
     require_upgrade(current, target)
     progress("Downloading signed BitBox02 firmware", None)
     data = download(url, "github.com", redirect_hosts=ASSET_HOSTS, proxy_info=proxy_info)

@@ -28,7 +28,7 @@ def supported_devices_text() -> str:
     return QCoreApplication.translate(
         "FirmwareDialog",
         "Supported over USB: Trezor Model T and Safe models; Blockstream Jade Classic, Jade Plus, "
-        "and Jade Core; BitBox02 (Bitcoin-only and Multi). BitBox02 Nova is not supported.",
+        "and Jade Core; BitBox02 and BitBox02 Nova (Bitcoin-only and Multi).",
     )
 
 
@@ -107,7 +107,6 @@ def show_firmware_dialog(
         not isinstance(vendor, str)
         or vendor not in UPDATERS
         or selected_device.get("transport", "usb") != "usb"
-        or model.startswith("bitbox02_nova")
         or model.endswith("_simulator")
         or path in (BITBOX02_SIMULATOR_PATH, JADE_SIMULATOR_PATH)
         or (isinstance(path, str) and path.startswith("udp:"))

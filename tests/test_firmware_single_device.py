@@ -19,7 +19,6 @@ def progress(message: str, percent: int | None) -> None:
     [
         {"type": "ledger", "path": "usb:ledger"},
         {"type": "jade", "path": "ble:jade", "transport": "bluetooth"},
-        {"type": "bitbox02", "path": "usb:nova", "model": "bitbox02_nova_btconly"},
         {"type": "bitbox02", "path": dialog.BITBOX02_SIMULATOR_PATH, "model": "bitbox02_btconly"},
         {"type": "jade", "path": dialog.JADE_SIMULATOR_PATH, "model": "jade"},
         {"type": "trezor", "path": "udp:127.0.0.1", "model": "trezor_t_simulator"},
@@ -47,9 +46,16 @@ def test_firmware_selection_rejects_unsupported_devices_before_preparation(
     completed.assert_called_once_with()
 
 
-def test_firmware_selection_passes_supported_device_to_update_dialog() -> None:
+@pytest.mark.parametrize(
+    "selected_device",
+    [
+        {"type": "jade", "path": "/dev/jade"},
+        {"type": "bitbox02", "path": "usb:nova", "model": "bitbox02_nova_btconly"},
+        {"type": "bitbox02", "path": "usb:nova", "model": "bitbox02_nova_multi"},
+    ],
+)
+def test_firmware_selection_passes_supported_device_to_update_dialog(selected_device: dict[str, Any]) -> None:
     gui = USBGui(network=object(), loop_in_thread=object())
-    selected_device = {"type": "jade", "path": "/dev/jade"}
     with (
         patch.object(gui, "get_device", return_value=selected_device) as picker,
         patch("bitcoin_usb.usb_gui.show_firmware_dialog", return_value=True) as update,
@@ -57,6 +63,22 @@ def test_firmware_selection_passes_supported_device_to_update_dialog() -> None:
         assert gui.update_firmware() is True
     picker.assert_called_once_with()
     assert update.call_args.args[2] == selected_device
+
+
+@pytest.mark.parametrize("model", ["bitbox02_nova_btconly", "bitbox02_nova_multi"])
+def test_nova_reaches_firmware_confirmation(model: str) -> None:
+    plan = core.UpdatePlan("BitBox02 Nova", "9.28.0", "9.29.0", "verified", lambda report: None)
+    with (
+        patch.object(dialog, "_run", return_value=plan) as prepare,
+        patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.No) as confirmation,
+        patch.object(QMessageBox, "information") as unsupported,
+    ):
+        assert not dialog.show_firmware_dialog(
+            None, None, {"type": "bitbox02", "model": model, "path": "usb:nova"}, run_in_worker=True
+        )
+    prepare.assert_called_once()
+    confirmation.assert_called_once()
+    unsupported.assert_not_called()
 
 
 @pytest.mark.parametrize(
