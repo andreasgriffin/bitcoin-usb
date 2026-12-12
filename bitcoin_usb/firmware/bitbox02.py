@@ -111,7 +111,7 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
         devices.BITBOX02MULTI: (devices.BB02MULTI_BOOTLOADER, bl.SIGDATA_MAGIC_BITBOX02_MULTI, "multi"),
     }
     if product not in editions:
-        raise ValueError("Only original BitBox02 Bitcoin-only and Multi editions are supported.")
+        raise ValueError("Only BitBox02 Bitcoin-only and Multi editions are supported.")
     expected_boot, expected_magic, edition = editions[product]
     current = _version(info)
     progress("Downloading official BitBox02 release metadata", None)

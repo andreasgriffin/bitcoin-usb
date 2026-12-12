@@ -27,8 +27,8 @@ UPDATERS = {"trezor": trezor.prepare, "jade": jade.prepare, "bitbox02": bitbox02
 def supported_devices_text() -> str:
     return QCoreApplication.translate(
         "FirmwareDialog",
-        "Supported over USB: Trezor Model T and Safe models, Blockstream Jade, "
-        "and the original BitBox02 (Bitcoin-only and Multi).",
+        "Supported over USB: Trezor Model T and Safe models; Blockstream Jade Classic, Jade Plus, "
+        "and Jade Core; BitBox02 (Bitcoin-only and Multi). BitBox02 Nova is not supported.",
     )
 
 
@@ -118,7 +118,7 @@ def show_firmware_dialog(
             tr("Not supported"),
             supported_devices_text()
             + "\n\n"
-            + tr("Bluetooth, simulators, Trezor Model One, and BitBox02 Nova are not supported."),
+            + tr("Bluetooth, simulators, and Trezor Model One are not supported."),
         )
         return False
 
