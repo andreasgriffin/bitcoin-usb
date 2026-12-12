@@ -28,7 +28,7 @@ def progress(message: str, percent: int | None) -> None:
         (56, 58, "1.2.2", False),
         (56, 58, "1.2.3", True),
         (57, 58, "1.2.3", True),
-        (57, 59, "1.2.3", False),
+        (57, 59, "1.2.3", True),
         (37, 50, "1.0.0", True),
         (50, 56, "1.2.2", True),
     ],
@@ -190,9 +190,19 @@ def test_changed_verification_port_is_not_accepted(upgrade: Any) -> None:
     upgrade.boot.flash_signed_firmware.assert_called_once()
 
 
-def test_future_release_rejected_before_confirmation(upgrade: Any) -> None:
-    with patch.object(bitbox02, "_select_release", return_value=("9.30.0", "url", "a" * 64)):
-        with pytest.raises(RuntimeError, match="not yet audited.*BitBoxApp"):
-            bitbox02.prepare("1-2:1.0", progress)
-    upgrade.client.init.assert_not_called()
-    upgrade.boot.flash_signed_firmware.assert_not_called()
+def test_newer_release_can_be_installed_after_known_intermediates(upgrade: Any) -> None:
+    sigdata = bytearray(bitbox02.bl.SIGNING_PUBKEYS_DATA_LEN + 4)
+    struct.pack_into("<I", sigdata, 0, 1)
+    struct.pack_into("<I", sigdata, bitbox02.bl.SIGNING_PUBKEYS_DATA_LEN, 59)
+    with (
+        patch.object(bitbox02, "_select_release", return_value=("9.30.0", "url", "a" * 64)),
+        patch.object(bitbox02, "_version", side_effect=["9.28.0", "9.30.0"]),
+        patch.object(
+            bitbox02.bl,
+            "parse_signed_firmware",
+            return_value=(upgrade.boot.expected_magic, bytes(sigdata), b"payload"),
+        ),
+    ):
+        plan = bitbox02.prepare("1-2:1.0", progress)
+        plan.install(progress)
+    upgrade.boot.flash_signed_firmware.assert_called_once()

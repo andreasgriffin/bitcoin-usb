@@ -24,9 +24,6 @@ from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, ve
 RELEASE_REPOSITORY = "BitBoxSwiss/bitbox02-firmware"
 RELEASES_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases?per_page=100"
 ASSET_HOSTS = ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
-# Last release audited against BitBoxApp's bundledFirmwares and upgrade rules:
-# https://github.com/BitBoxSwiss/bitbox-wallet-app/blob/master/backend/devices/bitbox02bootloader/firmware.go
-AUDITED_RELEASE = "9.29.0"
 SYSFS_ROOT = Path("/sys")
 
 
@@ -117,9 +114,8 @@ def _check_intermediate_upgrades(current: int, target: int, boot_version: str) -
         (target > 36 and current <= 36)
         or (target > 50 and (current < 50 or boot < (1, 2, 2)))
         or (target > 56 and (current < 56 or boot < (1, 2, 3)))
-        or target > 58
     ):
-        raise RuntimeError("BitBox02 requires an intermediate or unaudited upgrade; use BitBoxApp.")
+        raise RuntimeError("BitBox02 requires an intermediate upgrade; use BitBoxApp.")
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
@@ -140,8 +136,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
     releases = json.loads(download(RELEASES_URL, "api.github.com"))
     target, url, digest = _select_release(releases, edition)
     require_upgrade(current, target)
-    if version(target) > version(AUDITED_RELEASE):
-        raise RuntimeError("BitBox02 firmware upgrade requirements are not yet audited; use BitBoxApp.")
     progress("Downloading signed BitBox02 firmware", None)
     data = download(url, "github.com", redirect_hosts=ASSET_HOSTS)
     verify_sha256(data, digest)
