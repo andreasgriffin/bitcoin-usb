@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from bitcoin_usb.firmware.dialog import supported_devices_text
 from bitcoin_usb.usb_gui import USBGui
 
 
@@ -138,6 +139,11 @@ class ToolGui(QMainWindow):
         device_layout = QVBoxLayout(device_tab)
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
         recovery_layout = QVBoxLayout(recovery_group)
+        recovery_description = QLabel(
+            self.tr("Supported: BitBox02. The recovery words appear on the device."), recovery_group
+        )
+        recovery_description.setWordWrap(True)
+        recovery_layout.addWidget(recovery_description)
         self.show_seed_button = SpinningButton(
             text=self.tr("Show Seed"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
@@ -149,6 +155,9 @@ class ToolGui(QMainWindow):
 
         reset_group = QGroupBox(self.tr("Reset"), device_tab)
         reset_layout = QVBoxLayout(reset_group)
+        reset_description = QLabel(self.tr("Supported: Trezor, KeepKey, BitBox01 and BitBox02."), reset_group)
+        reset_description.setWordWrap(True)
+        reset_layout.addWidget(reset_description)
         self.wipe_button = SpinningButton(
             text=self.tr("Wipe Device"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
@@ -161,12 +170,20 @@ class ToolGui(QMainWindow):
         if platform.system() == "Linux":
             system_group = QGroupBox(self.tr("System"), device_tab)
             system_layout = QVBoxLayout(system_group)
+            system_description = QLabel(
+                self.tr("Install Linux USB access rules for supported hardware wallets."), system_group
+            )
+            system_description.setWordWrap(True)
+            system_layout.addWidget(system_description)
             self.udev_button = QPushButton(self.tr("Install udev rules"), system_group)
             self.udev_button.clicked.connect(self.install_udev)
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
         firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
         firmware_layout = QVBoxLayout(firmware_group)
+        firmware_description = QLabel(supported_devices_text(), firmware_group)
+        firmware_description.setWordWrap(True)
+        firmware_layout.addWidget(firmware_description)
         firmware_button = QPushButton(
             self.tr("Update hardware wallet firmware (experimental)"), firmware_group
         )

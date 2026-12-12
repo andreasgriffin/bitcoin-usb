@@ -24,6 +24,14 @@ from .core import FirmwareUpToDate, exclusive
 UPDATERS = {"trezor": trezor.prepare, "jade": jade.prepare, "bitbox02": bitbox02.prepare}
 
 
+def supported_devices_text() -> str:
+    return QCoreApplication.translate(
+        "FirmwareDialog",
+        "Supported over USB: Trezor Model T and Safe models, Blockstream Jade, "
+        "and the original BitBox02 (Bitcoin-only and Multi).",
+    )
+
+
 class FirmwareProgress(QDialog):
     changed = pyqtSignal(str, object, arguments=["message", "percent"])
 
@@ -108,11 +116,9 @@ def show_firmware_dialog(
         QMessageBox.information(
             parent,
             tr("Not supported"),
-            tr(
-                "Firmware updates are supported over USB for Trezor Model T and Safe models, "
-                "Blockstream Jade, and the original BitBox02 (Bitcoin-only and Multi). "
-                "Bluetooth, simulators, Trezor Model One, and BitBox02 Nova are not supported."
-            ),
+            supported_devices_text()
+            + "\n\n"
+            + tr("Bluetooth, simulators, Trezor Model One, and BitBox02 Nova are not supported."),
         )
         return False
 
