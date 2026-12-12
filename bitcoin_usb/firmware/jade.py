@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from typing import Any
 
 from jadepy import JadeAPI
 from jadepy.jade_serial import JadeSerialImpl
@@ -18,13 +19,16 @@ def _ports():
     return [p.device for p in list_ports.comports() if (p.vid, p.pid) in JadeSerialImpl.JADE_DEVICE_IDS]
 
 
-def _identity(info):
+def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
     if info.get("JADE_FEATURES") != "SB":
         raise ValueError("Only secure-boot production Jade devices are supported.")
     board = info.get("BOARD_TYPE") or "JADE"
     if board not in BOARDS:
         raise ValueError(f"Unsupported Jade board: {board}")
-    return board, info["JADE_CONFIG"].lower(), info["JADE_VERSION"]
+    mac = info.get("EFUSEMAC")
+    if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-fA-F]{12}", mac):
+        raise ValueError("Jade did not report a valid hardware identity (EFUSEMAC).")
+    return board, info["JADE_CONFIG"].lower(), info["JADE_VERSION"], mac.upper()
 
 
 def _select_release(index, config, current):
@@ -47,7 +51,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         raise RuntimeError("Selected Jade USB port is no longer available.")
     with JadeAPI.create_serial(device=path, timeout=15) as jade:
         info = jade.get_version_info()
-    board, config, current = identity = _identity(info)
+    board, config, current, mac = identity = _identity(info)
     root = f"https://{HOST}/bin/{BOARDS[board]}"
     progress("Downloading official Jade release metadata", None)
     release = _select_release(json.loads(download(root + "/index.json", HOST)), config, current)
@@ -103,12 +107,15 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 return None
             try:
                 with JadeAPI.create_serial(device=paths[0], timeout=3) as jade:
-                    result = _identity(jade.get_version_info())
+                    info = jade.get_version_info()
             except Exception:
                 return None
+            result = _identity(info)
+            if (result[0], result[1], result[3]) != (board, config, mac):
+                raise RuntimeError("A different Jade was detected during firmware verification.")
             return result if result[2] != current else None
 
-        if poll(probe, "Jade installed firmware") != (board, config, target):
+        if poll(probe, "Jade installed firmware") != (board, config, target, mac):
             raise RuntimeError("Jade reported an unexpected board, configuration or version.")
 
     return UpdatePlan(

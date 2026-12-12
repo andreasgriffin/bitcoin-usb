@@ -24,6 +24,13 @@ RELEASES_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases?per_
 ASSET_HOSTS = ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 
 
+class FirmwareNoiseConfig(DialogNoiseConfig):
+    def attestation_check(self, result: bool) -> None:
+        if not result:
+            raise RuntimeError("BitBox02 attestation failed; firmware installation was stopped.")
+        super().attestation_check(result)
+
+
 def _select_release(releases, edition: str) -> tuple[str, str, str]:
     candidates = []
     for release in releases:
@@ -97,7 +104,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
             raise RuntimeError("BitBox02 changed after preparation.")
         client = Bitbox02Client(path=info["path"].decode())
         try:
-            client.set_noise_config(DialogNoiseConfig())
+            client.set_noise_config(FirmwareNoiseConfig())
             report("Confirm BitBox02 pairing and reboot into bootloader on the device", None)
             bb = client.init(expect_initialized=None)
             if not bb.reboot():

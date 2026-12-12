@@ -89,8 +89,11 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
             self.client = SimpleNamespace(
                 refresh_features=Mock(),
                 features=SimpleNamespace(bootloader_mode=True, initialized=False),
-                transport=Mock(),
+                transport=SimpleNamespace(end_session=Mock()),
             )
+
+        def close(self) -> None:
+            self.client.transport.end_session()
 
     fake_client = FakeTrezorClient()
 
@@ -119,5 +122,5 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
 
     assert len(firmware_calls) == 1
     assert firmware_calls[0][1] == ["--path", "webusb:001"]
-    fake_client.client.transport.close.assert_called_once()
+    fake_client.client.transport.end_session.assert_called_once()
     assert device.client is None
