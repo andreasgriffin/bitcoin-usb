@@ -57,7 +57,7 @@ def _select_release(index, config, current):
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
-    ensure_single_firmware_device()
+    ensure_single_firmware_device(_ports, "potential Jade")
     if one(_ports(), "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
     with JadeAPI.create_serial(device=path, timeout=15) as jade:
@@ -76,7 +76,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         raise ValueError("Invalid Jade firmware size.")
 
     def install(report: Progress) -> None:
-        ensure_single_firmware_device()
+        ensure_single_firmware_device(_ports, "potential Jade")
         if one(_ports(), "potential Jade USB serial device") != path:
             raise RuntimeError("Jade USB port changed after preparation.")
         with JadeAPI.create_serial(device=path, timeout=180) as jade:
@@ -96,7 +96,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 report("Uploading Jade firmware", min(99, written * 100 // total) if total else None)
 
             report("Approve the firmware update on Jade", None)
-            ensure_single_firmware_device()
+            ensure_single_firmware_device(_ports, "potential Jade")
             if (
                 jade.ota_update(
                     data,
@@ -113,7 +113,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         report("Waiting for Jade reboot and version verification", None)
 
         def probe():
-            ensure_single_firmware_device()
+            ensure_single_firmware_device(_ports, "potential Jade")
             paths = _ports()
             if len(paths) > 1:
                 raise RuntimeError("Multiple potential Jade devices during verification.")

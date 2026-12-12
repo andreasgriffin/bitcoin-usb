@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 from typing_extensions import Any
 
-from bitcoin_usb.firmware import trezor
+from bitcoin_usb.firmware import core, trezor
 
 
 @pytest.fixture
@@ -154,10 +154,10 @@ def test_multiple_devices_error_during_bootloader_wait_is_preserved(upgrade):
     trezor.firmware.update.assert_not_called()
 
 
-def test_other_wallet_before_trezor_upload_is_rejected(upgrade):
+def test_multiple_trezors_before_upload_are_rejected(upgrade):
     plan = trezor.prepare(upgrade.path, Mock())
 
-    def check_devices() -> None:
+    def check_devices(find_devices: Any, vendor: str) -> None:
         if upgrade.bootloader.get_session.call_count:
             raise trezor.MultipleFirmwareDevices("Connect only one")
 
@@ -167,6 +167,46 @@ def test_other_wallet_before_trezor_upload_is_rejected(upgrade):
     ):
         plan.install(Mock())
     trezor.firmware.update.assert_not_called()
+
+
+def test_multiple_trezors_during_verification_are_reported(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+
+    def check_devices(find_devices: Any, vendor: str) -> None:
+        if trezor.firmware.update.called:
+            raise trezor.MultipleFirmwareDevices("Connect only one")
+
+    with (
+        patch.object(trezor, "ensure_single_firmware_device", side_effect=check_devices),
+        pytest.raises(trezor.MultipleFirmwareDevices, match="Connect only one"),
+    ):
+        plan.install(Mock())
+    trezor.firmware.update.assert_called_once()
+
+
+@pytest.mark.parametrize("phase", ["bootloader", "verification"])
+def test_single_device_check_retries_transient_errors_during_restart(upgrade, phase: str) -> None:
+    failed = False
+
+    def paths() -> list[str]:
+        nonlocal failed
+        restarting = trezor.device.reboot_to_bootloader.called and not trezor.firmware.update.called
+        verifying = trezor.firmware.update.called
+        if not failed and ((phase == "bootloader" and restarting) or (phase == "verification" and verifying)):
+            failed = True
+            raise trezor.USBErrorIO()
+        return [upgrade.path]
+
+    with (
+        patch.object(trezor, "_paths", side_effect=paths),
+        patch.object(trezor, "ensure_single_firmware_device", wraps=core.ensure_single_firmware_device),
+    ):
+        plan = trezor.prepare(upgrade.path, Mock())
+        plan.install(Mock())
+
+    assert failed
+    trezor.firmware.update.assert_called_once()
+    assert upgrade.active[-1] is upgrade.updated
 
 
 def test_usb_mode_detection_does_not_open_device(monkeypatch):

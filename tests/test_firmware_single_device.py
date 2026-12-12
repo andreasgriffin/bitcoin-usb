@@ -14,37 +14,24 @@ def progress(message: str, percent: int | None) -> None:
 
 
 @pytest.mark.parametrize(
-    "normal,bootloaders,jades,trezors,too_many",
-    [
-        (0, 0, 0, 0, False),
-        (1, 0, 0, 0, False),
-        (0, 1, 0, 0, False),
-        (0, 0, 1, 0, False),
-        (0, 0, 0, 1, False),
-        (1, 0, 1, 0, True),
-        (0, 1, 0, 1, True),
-        (0, 0, 1, 1, True),
-        (0, 0, 2, 0, True),
-        (0, 0, 0, 2, True),
-    ],
+    "vendor,count", [("Jade", 0), ("Jade", 1), ("Jade", 2), ("Trezor", 0), ("Trezor", 1), ("Trezor", 2)]
 )
-def test_single_device_check_across_all_supported_wallets(
-    normal: int, bootloaders: int, jades: int, trezors: int, too_many: bool
-) -> None:
+def test_single_device_check_only_counts_the_selected_vendor(vendor: str, count: int) -> None:
+    find_devices = Mock(return_value=["path"] * count)
     with (
-        patch.object(bitbox02.devices, "get_any_bitbox02s", return_value=[{}] * normal),
-        patch.object(bitbox02.devices, "get_any_bitbox02_bootloaders", return_value=[{}] * bootloaders),
-        patch.object(jade, "_ports", return_value=["jade"] * jades),
-        patch.object(trezor, "_paths", return_value=["trezor"] * trezors),
+        patch.object(bitbox02, "_connected_devices", side_effect=AssertionError("unexpected BitBox scan")),
+        patch.object(jade, "_ports", side_effect=AssertionError("unexpected Jade scan")),
+        patch.object(trezor, "_paths", side_effect=AssertionError("unexpected Trezor scan")),
     ):
-        if too_many:
+        if count > 1:
             with pytest.raises(core.MultipleFirmwareDevices, match="Connect only one"):
-                core.ensure_single_firmware_device()
+                core.ensure_single_firmware_device(find_devices, vendor)
         else:
-            core.ensure_single_firmware_device()
+            core.ensure_single_firmware_device(find_devices, vendor)
+    find_devices.assert_called_once_with()
 
 
-@pytest.mark.parametrize("adapter", [bitbox02, jade, trezor])
+@pytest.mark.parametrize("adapter", [jade, trezor])
 def test_each_updater_checks_before_preparation(adapter: Any) -> None:
     with (
         patch.object(
@@ -57,7 +44,7 @@ def test_each_updater_checks_before_preparation(adapter: Any) -> None:
         adapter.prepare("path", progress)
 
 
-def test_other_wallet_before_jade_upload_is_rejected() -> None:
+def test_multiple_jades_before_upload_are_rejected() -> None:
     connection = Mock()
     connection.get_version_info.return_value = {
         "JADE_FEATURES": "SB",
@@ -115,3 +102,18 @@ def test_multiple_bitboxes_show_clear_error_in_firmware_dialog() -> None:
     assert "Multiple BitBox devices" in messages[0]
     assert "Connect only one BitBox" in messages[0]
     confirmation.assert_not_called()
+
+
+@pytest.mark.parametrize("vendor,display", [("bitbox02", "BitBox"), ("jade", "Jade"), ("trezor", "Trezor")])
+def test_confirmation_only_requests_other_devices_of_same_vendor_be_disconnected(
+    vendor: str, display: str
+) -> None:
+    plan = core.UpdatePlan("model", "1.0.0", "1.0.1", "verified", lambda report: None)
+    with (
+        patch.object(dialog, "_run", return_value=plan),
+        patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.No) as warning,
+    ):
+        assert not dialog.show_firmware_dialog(
+            None, None, {"type": vendor, "path": "path"}, run_in_worker=True
+        )
+    assert f"disconnect other {display} devices" in warning.call_args.args[2]

@@ -107,10 +107,14 @@ def show_firmware_dialog(
                     "Verification: {verification}\n\n"
                     "Experimental feature: use a test device first. Make sure your recovery backup is correct. "
                     "Close other wallet applications and "
-                    "disconnect all other hardware wallets. Keep only the selected device connected. "
+                    "disconnect other {vendor} devices. Keep the selected device connected. "
                     "Do not unplug it during flashing.\n\nUpgrade now?"
                 ).format(
-                    model=plan.model, current=plan.current, target=plan.target, verification=plan.verification
+                    model=plan.model,
+                    current=plan.current,
+                    target=plan.target,
+                    verification=plan.verification,
+                    vendor={"bitbox02": "BitBox", "jade": "Jade", "trezor": "Trezor"}[vendor],
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,

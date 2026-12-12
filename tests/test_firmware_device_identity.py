@@ -9,7 +9,7 @@ import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from bitcoin_usb import device
-from bitcoin_usb.firmware import bitbox02, dialog, jade
+from bitcoin_usb.firmware import bitbox02, dialog, jade, trezor
 
 
 def jade_info(mac: Any = "246F288F6364", version: str = "1.0.0") -> dict[str, Any]:
@@ -63,7 +63,8 @@ def test_jade_update_requires_same_hardware(
         "fwsize": 10,
     }
     with (
-        patch.object(jade, "ensure_single_firmware_device"),
+        patch.object(bitbox02, "_connected_devices", side_effect=AssertionError("unexpected BitBox scan")),
+        patch.object(trezor, "_paths", side_effect=AssertionError("unexpected Trezor scan")),
         patch.object(jade, "_ports", return_value=["/dev/jade"]),
         patch.object(jade.JadeAPI, "create_serial", return_value=context),
         patch.object(jade, "download", side_effect=[b"{}", b"image"]),
@@ -101,7 +102,6 @@ def test_bitbox_attestation_failure_aborts_and_is_reported_on_main_thread() -> N
         shown_errors.append((threading.get_ident(), text))
 
     with (
-        patch.object(bitbox02, "ensure_single_firmware_device"),
         patch.object(bitbox02, "_normal_device", return_value=info),
         patch.object(bitbox02, "_version", return_value="1.0.0"),
         patch.object(bitbox02, "download", side_effect=[b"[]", b"image"]),

@@ -73,7 +73,6 @@ def upgrade() -> Any:
     boot.version = "1.2.3"
     boot.versions.return_value = (57, 1)
     with ExitStack() as stack:
-        stack.enter_context(patch.object(bitbox02, "ensure_single_firmware_device"))
         stack.enter_context(patch.object(bitbox02, "_normal_device", return_value=info))
         stack.enter_context(patch.object(bitbox02, "_version", side_effect=["9.28.0", "9.29.0"]))
         stack.enter_context(patch.object(bitbox02, "download", side_effect=[b"[]", b"image"]))
@@ -160,21 +159,6 @@ def test_multiple_devices_rejected_immediately_before_flashing(upgrade: Any) -> 
     ):
         with pytest.raises(RuntimeError, match="Multiple BitBox"):
             plan.install(progress)
-    upgrade.boot.flash_signed_firmware.assert_not_called()
-    upgrade.transport.return_value.close.assert_called_once()
-
-
-def test_other_vendor_rejected_before_flashing(upgrade: Any) -> None:
-    plan = bitbox02.prepare("1-2:1.0", progress)
-    with (
-        patch.object(
-            bitbox02,
-            "ensure_single_firmware_device",
-            side_effect=[None, None, bitbox02.MultipleFirmwareDevices("Connect only one")],
-        ),
-        pytest.raises(bitbox02.MultipleFirmwareDevices, match="Connect only one"),
-    ):
-        plan.install(progress)
     upgrade.boot.flash_signed_firmware.assert_not_called()
     upgrade.transport.return_value.close.assert_called_once()
 

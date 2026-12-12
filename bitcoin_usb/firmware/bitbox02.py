@@ -22,7 +22,6 @@ from .core import (
     Progress,
     UpdatePlan,
     download,
-    ensure_single_firmware_device,
     one,
     poll,
     require_upgrade,
@@ -102,7 +101,6 @@ def _check_intermediate_upgrades(current: int, target: int, boot_version: str) -
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
-    ensure_single_firmware_device()
     info = _normal_device()
     if info["path"].decode() != path:
         raise RuntimeError("Selected BitBox02 USB path is no longer available.")
@@ -133,7 +131,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         raise ValueError("Invalid BitBox02 signing material.")
 
     def install(report: Progress) -> None:
-        ensure_single_firmware_device()
         fresh = _normal_device()
         if any(fresh[key] != info[key] for key in ("path", "serial_number", "product_string")):
             raise RuntimeError("BitBox02 changed after preparation.")
@@ -148,7 +145,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
             client.close()
 
         def boot_probe():
-            ensure_single_firmware_device()
             normal, candidates = _connected_devices()
             if normal or not candidates:
                 return None
@@ -173,7 +169,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 raise ValueError("BitBox02 firmware/signing-key counter downgrade rejected.")
             _check_intermediate_upgrades(old_firmware, firmware_version, str(boot.version))
 
-            ensure_single_firmware_device()
             normal, bootloaders = _connected_devices()
             if normal or not bootloaders or bootloaders[0]["path"] != boot_info["path"]:
                 raise RuntimeError("BitBox02 bootloader changed before firmware installation.")
@@ -190,7 +185,6 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
             raise
 
         def normal_probe() -> tuple[str, str] | None:
-            ensure_single_firmware_device()
             candidates, bootloaders = _connected_devices()
             if bootloaders or not candidates:
                 return None

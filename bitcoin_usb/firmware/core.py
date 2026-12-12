@@ -4,7 +4,7 @@ import hashlib
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -36,15 +36,11 @@ class MultipleFirmwareDevices(RuntimeError):
     """More than one firmware-capable USB wallet was detected."""
 
 
-def ensure_single_firmware_device() -> None:
-    """Reject multiple supported USB wallets, including bootloaders."""
-    from . import bitbox02, jade, trezor
-
-    normal, bootloaders = bitbox02._connected_devices()
-    count = len(normal) + len(bootloaders) + len(jade._ports()) + len(trezor._paths())
-    if count > 1:
+def ensure_single_firmware_device(find_devices: Callable[[], Sequence[object]], vendor: str) -> None:
+    """Reject multiple devices of the vendor being updated."""
+    if len(find_devices()) > 1:
         raise MultipleFirmwareDevices(
-            "Multiple hardware wallets detected. Connect only one for firmware updates."
+            f"Multiple {vendor} devices detected. Connect only one for firmware updates."
         )
 
 
