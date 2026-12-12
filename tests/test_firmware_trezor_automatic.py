@@ -3,7 +3,7 @@
 import json
 from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from typing_extensions import Any
@@ -88,9 +88,10 @@ def upgrade(monkeypatch):
     monkeypatch.setattr(trezor.cli, "extract_embedded_fw", Mock(return_value=firmware_data))
     monkeypatch.setattr(trezor.device, "reboot_to_bootloader", Mock(side_effect=reboot))
     monkeypatch.setattr(trezor.firmware, "update", Mock(side_effect=flash))
-    return SimpleNamespace(
-        path=path, current=current, bootloader=bootloader, updated=updated, active=active, image=image
-    )
+    with patch.object(trezor, "ensure_single_firmware_device"):
+        yield SimpleNamespace(
+            path=path, current=current, bootloader=bootloader, updated=updated, active=active, image=image
+        )
 
 
 def test_automatic_upgrade_requests_reboot_only_after_confirmation(upgrade):
@@ -135,6 +136,35 @@ def test_missing_automatic_bootloader_does_not_flash(upgrade, monkeypatch):
 
     monkeypatch.setattr(trezor, "poll", failed_poll)
     with pytest.raises(RuntimeError, match="Automatic Trezor bootloader entry was not confirmed"):
+        plan.install(Mock())
+    trezor.firmware.update.assert_not_called()
+
+
+def test_multiple_devices_error_during_bootloader_wait_is_preserved(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+    with (
+        patch.object(
+            trezor,
+            "ensure_single_firmware_device",
+            side_effect=[None, trezor.MultipleFirmwareDevices("Connect only one")],
+        ),
+        pytest.raises(trezor.MultipleFirmwareDevices, match="Connect only one"),
+    ):
+        plan.install(Mock())
+    trezor.firmware.update.assert_not_called()
+
+
+def test_other_wallet_before_trezor_upload_is_rejected(upgrade):
+    plan = trezor.prepare(upgrade.path, Mock())
+
+    def check_devices() -> None:
+        if upgrade.bootloader.get_session.call_count:
+            raise trezor.MultipleFirmwareDevices("Connect only one")
+
+    with (
+        patch.object(trezor, "ensure_single_firmware_device", side_effect=check_devices),
+        pytest.raises(trezor.MultipleFirmwareDevices, match="Connect only one"),
+    ):
         plan.install(Mock())
     trezor.firmware.update.assert_not_called()
 

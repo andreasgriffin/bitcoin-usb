@@ -32,6 +32,22 @@ def one[T](items: Iterable[T], description: str) -> T:
     return values[0]
 
 
+class MultipleFirmwareDevices(RuntimeError):
+    """More than one firmware-capable USB wallet was detected."""
+
+
+def ensure_single_firmware_device() -> None:
+    """Reject multiple supported USB wallets, including bootloaders."""
+    from . import bitbox02, jade, trezor
+
+    normal, bootloaders = bitbox02._connected_devices()
+    count = len(normal) + len(bootloaders) + len(jade._ports()) + len(trezor._paths())
+    if count > 1:
+        raise MultipleFirmwareDevices(
+            "Multiple hardware wallets detected. Connect only one for firmware updates."
+        )
+
+
 def version(value: str) -> tuple[int, int, int]:
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
         raise ValueError(f"Unsupported stable firmware version: {value}")

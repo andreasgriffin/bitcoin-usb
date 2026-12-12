@@ -9,7 +9,17 @@ from jadepy import JadeAPI
 from jadepy.jade_serial import JadeSerialImpl
 from serial.tools import list_ports
 
-from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, verify_sha256, version
+from .core import (
+    Progress,
+    UpdatePlan,
+    download,
+    ensure_single_firmware_device,
+    one,
+    poll,
+    require_upgrade,
+    verify_sha256,
+    version,
+)
 
 HOST = "jadefw.blockstream.com"
 BOARDS = {"JADE": "jade", "JADE_V1.1": "jade1.1", "JADE_V2": "jade2.0", "JADE_V2C": "jade2.0c"}
@@ -47,6 +57,7 @@ def _select_release(index, config, current):
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
+    ensure_single_firmware_device()
     if one(_ports(), "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
     with JadeAPI.create_serial(device=path, timeout=15) as jade:
@@ -65,6 +76,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         raise ValueError("Invalid Jade firmware size.")
 
     def install(report: Progress) -> None:
+        ensure_single_firmware_device()
         if one(_ports(), "potential Jade USB serial device") != path:
             raise RuntimeError("Jade USB port changed after preparation.")
         with JadeAPI.create_serial(device=path, timeout=180) as jade:
@@ -84,6 +96,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
                 report("Uploading Jade firmware", min(99, written * 100 // total) if total else None)
 
             report("Approve the firmware update on Jade", None)
+            ensure_single_firmware_device()
             if (
                 jade.ota_update(
                     data,
@@ -100,6 +113,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         report("Waiting for Jade reboot and version verification", None)
 
         def probe():
+            ensure_single_firmware_device()
             paths = _ports()
             if len(paths) > 1:
                 raise RuntimeError("Multiple potential Jade devices during verification.")

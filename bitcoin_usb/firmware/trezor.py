@@ -16,7 +16,17 @@ from usb1 import USBErrorIO, USBErrorNoDevice, USBErrorPipe, USBErrorTimeout
 
 from bitcoin_usb.trezor_thp import TrezorThpClient
 
-from .core import Progress, UpdatePlan, download, one, poll, require_upgrade, version
+from .core import (
+    MultipleFirmwareDevices,
+    Progress,
+    UpdatePlan,
+    download,
+    ensure_single_firmware_device,
+    one,
+    poll,
+    require_upgrade,
+    version,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +115,7 @@ def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
 
 
 def prepare(path: str, progress: Progress) -> UpdatePlan:
+    ensure_single_firmware_device()
     if one(_paths(), "USB Trezor") != path:
         raise RuntimeError("Selected Trezor USB path is no longer available.")
     if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
@@ -134,6 +145,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         header = _automatic_upgrade_header(client, data)
 
     def install(report: Progress) -> None:
+        ensure_single_firmware_device()
         if one(_paths(), "USB Trezor") != path or _usb_mode_path(path, USBID_TREZOR_CORE) is None:
             raise RuntimeError("Trezor changed after firmware preparation.")
         reboot_requested = False
@@ -164,6 +176,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         report("Waiting for Trezor to restart automatically", None)
 
         def boot_probe() -> str | None:
+            ensure_single_firmware_device()
             try:
                 return _usb_mode_path(path, USBID_TREZOR_CORE_BOOTLOADER)
             except RESTART_ERRORS as exc:
@@ -172,6 +185,8 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
         try:
             poll(boot_probe, "automatic Trezor bootloader entry", timeout=60)
+        except MultipleFirmwareDevices:
+            raise
         except RuntimeError as exc:
             raise RuntimeError(
                 "Automatic Trezor bootloader entry was not confirmed. Use Trezor Suite to check the device."
@@ -204,6 +219,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
                     report("Installing signed Trezor firmware", None)
                     session = client.get_session(passphrase=None)
+                    ensure_single_firmware_device()
                     flash_started = True
                     firmware.update(session, payload, uploaded)
             except RESTART_ERRORS as exc:
@@ -221,6 +237,7 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         report("Waiting for Trezor to restart and verify its firmware", None)
 
         def normal_probe():
+            ensure_single_firmware_device()
             try:
                 if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
                     return None
@@ -233,6 +250,8 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
         try:
             verified_id, installed = poll(normal_probe, "automatic Trezor restart", timeout=90)
+        except MultipleFirmwareDevices:
+            raise
         except RuntimeError as exc:
             raise RuntimeError(
                 "Trezor restart was not confirmed. Check the device with Trezor Suite."
