@@ -88,7 +88,7 @@ pysocks = "^1.7.1"
 [package.source]
 type = "git"
 url = "https://github.com/andreasgriffin/bitcoin-safe-lib.git"
-reference = "shared-proxy-info"
+reference = "main"
 resolved_reference = "ec2f77e8c6913f9cac457362aed5334d563fb110"
 
 [[package]]
@@ -1861,4 +1861,4 @@ all = ["winrt-Windows.Foundation.Collections[all] (==2.3.0)", "winrt-Windows.Fou
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "9f570406c9a05e4c635d1deb708b5687078154bd65a433fe7fc4452c6ec3a41c"
+content-hash = "20d5abb0ac144f46d696f3abbae0f2ff4d42fd12d1b14f016200e8f514256c42"
