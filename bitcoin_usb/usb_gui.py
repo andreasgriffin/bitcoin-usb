@@ -174,38 +174,23 @@ class USBGui(QObject):
             proxy_info=self.proxy_info,
         )
 
-    def get_firmware_devices(self) -> list[dict[str, Any]]:
-        """Only physical USB devices supported by the firmware adapters."""
-        return [
-            device
-            for device in enumerate_available_devices(
-                False, bdknetwork_to_chain(self.network), self.proxy_info
-            )
-            if device.get("type") in {"trezor", "jade", "bitbox02"}
-            and device.get("transport", "usb") == "usb"
-            and device.get("path")
-            and not str(device.get("model", "")).startswith("bitbox02_nova")
-        ]
-
-    def get_device(self, firmware_only: bool = False) -> dict[str, Any] | None:
+    def get_device(self) -> dict[str, Any] | None:
         "Returns the found devices WITHOUT unlocking them first.  Misses the fingerprints"
         bluetooth_scan_callback: Callable[[], list[dict[str, Any]]] | None = None
-        if self.enable_bluetooth and not firmware_only:
+        if self.enable_bluetooth:
             bluetooth_scan_callback = self.get_bluetooth_devices
 
         dialog = DeviceDialog(
             self._parent,
             network=self.network,
             loop_in_thread=self.loop_in_thread,
-            usb_scan_callback=self.get_firmware_devices if firmware_only else self.get_devices,
+            usb_scan_callback=self.get_devices,
             bluetooth_scan_callback=bluetooth_scan_callback,
             install_udev_callback=self.linux_cmd_install_udev_as_sudo
             if platform.system() == "Linux"
             else None,
             autoselect_if_1_device=self.autoselect_if_1_device,
-            autoscan_mode=AutoScanMode.USB
-            if firmware_only
-            else self._get_dialog_autoscan_mode(bluetooth_scan_callback),
+            autoscan_mode=self._get_dialog_autoscan_mode(bluetooth_scan_callback),
             window_icon=self.window_icon,
         )
         if dialog.exec():
@@ -443,7 +428,7 @@ class USBGui(QObject):
     def update_firmware(self, parent: QWidget | None = None) -> bool:
         """Select the USB device and run the explicit firmware update dialog."""
         try:
-            selected_device = self.get_device(firmware_only=True)
+            selected_device = self.get_device()
             if selected_device is None:
                 return False
             return show_firmware_dialog(

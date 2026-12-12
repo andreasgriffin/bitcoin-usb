@@ -5,6 +5,8 @@ from functools import partial
 from typing import Any
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
+from hwilib.devices.bitbox02 import SIMULATOR_PATH as BITBOX02_SIMULATOR_PATH
+from hwilib.devices.jade import SIMULATOR_PATH as JADE_SIMULATOR_PATH
 from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
@@ -90,15 +92,31 @@ def show_firmware_dialog(
         return QCoreApplication.translate("FirmwareDialog", text)
 
     title = tr("Hardware wallet firmware")
+    vendor = selected_device.get("type")
+    model = str(selected_device.get("model", "")).lower()
+    path = selected_device.get("path")
+    if (
+        not isinstance(vendor, str)
+        or vendor not in UPDATERS
+        or selected_device.get("transport", "usb") != "usb"
+        or model.startswith("bitbox02_nova")
+        or model.endswith("_simulator")
+        or path in (BITBOX02_SIMULATOR_PATH, JADE_SIMULATOR_PATH)
+        or (isinstance(path, str) and path.startswith("udp:"))
+        or (vendor == "trezor" and model == "trezor_1")
+    ):
+        QMessageBox.information(
+            parent,
+            tr("Not supported"),
+            tr(
+                "Firmware updates are supported over USB for Trezor Model T and Safe models, "
+                "Blockstream Jade, and the original BitBox02 (Bitcoin-only and Multi). "
+                "Bluetooth, simulators, Trezor Model One, and BitBox02 Nova are not supported."
+            ),
+        )
+        return False
+
     try:
-        vendor = selected_device.get("type")
-        if (
-            not isinstance(vendor, str)
-            or vendor not in UPDATERS
-            or selected_device.get("transport", "usb") != "usb"
-        ):
-            raise ValueError(tr("Firmware updates are not supported for this device or transport."))
-        path = selected_device["path"]
         if not isinstance(path, str) or not path:
             raise ValueError(tr("The selected device has no USB path."))
         plan = _run(

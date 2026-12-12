@@ -7,10 +7,56 @@ import pytest
 from PyQt6.QtWidgets import QMessageBox
 
 from bitcoin_usb.firmware import bitbox02, core, dialog, jade, trezor
+from bitcoin_usb.usb_gui import USBGui
 
 
 def progress(message: str, percent: int | None) -> None:
     pass
+
+
+@pytest.mark.parametrize(
+    "selected_device",
+    [
+        {"type": "ledger", "path": "usb:ledger"},
+        {"type": "jade", "path": "ble:jade", "transport": "bluetooth"},
+        {"type": "bitbox02", "path": "usb:nova", "model": "bitbox02_nova_btconly"},
+        {"type": "bitbox02", "path": dialog.BITBOX02_SIMULATOR_PATH, "model": "bitbox02_btconly"},
+        {"type": "jade", "path": dialog.JADE_SIMULATOR_PATH, "model": "jade"},
+        {"type": "trezor", "path": "udp:127.0.0.1", "model": "trezor_t_simulator"},
+        {"type": "trezor", "path": "udp:127.0.0.1", "model": "Trezor Safe 7"},
+        {"type": "trezor", "path": "hid:trezor", "model": "trezor_1"},
+    ],
+)
+def test_firmware_selection_rejects_unsupported_devices_before_preparation(
+    selected_device: dict[str, Any],
+) -> None:
+    gui = USBGui(network=object(), loop_in_thread=object())
+    completed = Mock()
+    gui.signal_end_hwi_blocker.connect(completed)
+    with (
+        patch.object(gui, "get_device", return_value=selected_device) as picker,
+        patch.object(QMessageBox, "information") as message,
+        patch.object(dialog, "_run") as prepare,
+    ):
+        assert gui.update_firmware() is False
+    picker.assert_called_once_with()
+    message.assert_called_once()
+    text = message.call_args.args[2]
+    assert all(name in text for name in ("Trezor", "Jade", "BitBox02", "USB"))
+    prepare.assert_not_called()
+    completed.assert_called_once_with()
+
+
+def test_firmware_selection_passes_supported_device_to_update_dialog() -> None:
+    gui = USBGui(network=object(), loop_in_thread=object())
+    selected_device = {"type": "jade", "path": "/dev/jade"}
+    with (
+        patch.object(gui, "get_device", return_value=selected_device) as picker,
+        patch("bitcoin_usb.usb_gui.show_firmware_dialog", return_value=True) as update,
+    ):
+        assert gui.update_firmware() is True
+    picker.assert_called_once_with()
+    assert update.call_args.args[2] == selected_device
 
 
 @pytest.mark.parametrize(
