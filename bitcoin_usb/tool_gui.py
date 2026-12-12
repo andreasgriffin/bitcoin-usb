@@ -3,6 +3,7 @@ import platform
 import bdkpython as bdk
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.spinning_button import SpinningButton
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -24,11 +25,13 @@ from bitcoin_usb.usb_gui import USBGui
 
 
 class ToolGui(QMainWindow):
-    def __init__(self, network: bdk.Network, loop_in_thread: LoopInThread):
+    def __init__(
+        self, network: bdk.Network, loop_in_thread: LoopInThread, proxy_info: ProxyInfo | None = None
+    ):
         super().__init__()
         self.setWindowTitle(self.tr("USB Signer Tools"))
         self.resize(760, 650)
-        self.usb = USBGui(network=network, loop_in_thread=loop_in_thread)
+        self.usb = USBGui(network=network, loop_in_thread=loop_in_thread, proxy_info=proxy_info)
 
         main_widget = QWidget()
         main_widget_layout = QVBoxLayout(main_widget)

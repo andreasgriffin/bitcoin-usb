@@ -9,11 +9,13 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from functools import partial
 from typing import Any
 
 import aioitertools
 import semver
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from bleak import BleakScanner
 from hwilib.common import Chain
 from hwilib.devices.jade import HAS_NETWORKING, JadeClient
@@ -24,6 +26,8 @@ from hwilib.errors import ActionCanceledError, DeviceNotReadyError
 from hwilib.hwwclient import HardwareWalletClient
 from jadepy import jade_ble as jade_ble_module
 from jadepy.jade_ble import JadeBleImpl as BlockstreamJadeBleImpl
+
+from bitcoin_usb.jade_network import jade_http_request
 
 logger = logging.getLogger(__name__)
 
@@ -535,7 +539,9 @@ class JadeBleClient(JadeClient):
         chain: Chain = Chain.MAIN,
         scan_timeout: int = DEFAULT_BLE_SCAN_TIMEOUT,
         max_auth_attempts: int = DEFAULT_MAX_AUTH_ATTEMPTS,
+        proxy_info: ProxyInfo | None = None,
     ) -> None:
+        self.proxy_info = proxy_info
         _patch_missing_bt_device_command()
         hwi_jade_module_any: Any = hwi_jade_module
         # Force HWI's jade module to use our compatible BLE transport implementation.
@@ -589,7 +595,12 @@ class JadeBleClient(JadeClient):
         failed_attempts = 0
         while True:
             try:
-                authenticated = self.jade.auth_user(self._network())
+                authenticated = self.jade.auth_user(
+                    self._network(),
+                    http_request_fn=partial(jade_http_request, proxy_info=self.proxy_info)
+                    if self.proxy_info
+                    else None,
+                )
             except JadeError as e:
                 if e.code == JadeError.USER_CANCELLED:
                     raise ActionCanceledError(
@@ -618,3 +629,23 @@ class JadeBleClient(JadeClient):
 
     def close(self) -> None:
         self._disconnect_and_close_loop()
+
+
+class JadeUsbProxyClient(JadeBleClient):
+    """HWI's Jade client with an explicit proxy-aware authentication callback."""
+
+    def __init__(self, path: str, chain: Chain, proxy_info: ProxyInfo) -> None:
+        HardwareWalletClient.__init__(self, path, None, False, chain)
+        self.proxy_info = proxy_info
+        self.jade = JadeAPI.create_serial(path)
+        try:
+            self.jade.connect()
+            self._initialize_device(DEFAULT_MAX_AUTH_ATTEMPTS)
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self.jade is not None:
+            self.jade.disconnect()
+            self.jade = None

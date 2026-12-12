@@ -4,6 +4,7 @@ import platform
 from functools import partial
 from typing import Any
 
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
@@ -78,7 +79,12 @@ def _run(parent, loop_in_thread, operation, run_in_worker: bool):
 
 
 def show_firmware_dialog(
-    parent, loop_in_thread, selected_device: dict[str, Any], *, run_in_worker: bool
+    parent,
+    loop_in_thread,
+    selected_device: dict[str, Any],
+    *,
+    run_in_worker: bool,
+    proxy_info: ProxyInfo | None = None,
 ) -> bool:
     def tr(text: str) -> str:
         return QCoreApplication.translate("FirmwareDialog", text)
@@ -95,7 +101,9 @@ def show_firmware_dialog(
         path = selected_device["path"]
         if not isinstance(path, str) or not path:
             raise ValueError(tr("The selected device has no USB path."))
-        plan = _run(parent, loop_in_thread, partial(UPDATERS[vendor], path), run_in_worker)
+        plan = _run(
+            parent, loop_in_thread, partial(UPDATERS[vendor], path, proxy_info=proxy_info), run_in_worker
+        )
         if plan is None:
             raise RuntimeError("Firmware preparation did not return an update plan.")
         if (

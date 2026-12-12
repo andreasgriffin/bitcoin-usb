@@ -48,7 +48,7 @@ def upgrade(monkeypatch):
     image.digest.return_value = bytes.fromhex("ab" * 32)
     metadata = json.dumps([{"version": [2, 9, 0], "url_bitcoinonly": "image"}]).encode()
 
-    def download(url, _host):
+    def download(url, _host, proxy_info=None):
         return metadata if url.endswith("releases.json") else firmware_data
 
     @contextmanager

@@ -7,6 +7,7 @@ import json
 import logging
 from contextlib import contextmanager
 
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from trezorlib import device, firmware, messages
 from trezorlib.cli import firmware as cli
 from trezorlib.models import USBID_TREZOR_CORE, USBID_TREZOR_CORE_BOOTLOADER
@@ -115,7 +116,7 @@ def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
     return None
 
 
-def prepare(path: str, progress: Progress) -> UpdatePlan:
+def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) -> UpdatePlan:
     if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
         raise RuntimeError("Automatic firmware upgrade is unavailable for this Trezor. Use Trezor Suite.")
     with _client(path) as client:
@@ -124,12 +125,14 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
         if not device_id:
             raise RuntimeError("Cannot identify the Trezor for an automatic firmware upgrade.")
         progress("Downloading official Trezor release metadata", None)
-        releases = json.loads(download(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST))
+        releases = json.loads(
+            download(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST, proxy_info=proxy_info)
+        )
         release, target = _select_release(releases, None, current, bitcoin_only)
         if tuple(release.get("min_firmware_version", [])) > version(current):
             raise RuntimeError("Intermediate firmware update required; use Trezor Suite.")
         url, fingerprint = cli.get_url_and_fingerprint_from_release(release, bitcoin_only)
-        data = download(url, HOST)
+        data = download(url, HOST, proxy_info=proxy_info)
         image = firmware.parse(data)
         image.verify()  # production keys only; never accept unsigned or developer images
         if not fingerprint or image.digest().hex() != fingerprint.lower():

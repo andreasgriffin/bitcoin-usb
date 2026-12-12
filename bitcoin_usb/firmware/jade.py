@@ -3,11 +3,15 @@
 import json
 import re
 import time
+from functools import partial
 from typing import Any
 
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from jadepy import JadeAPI
 from jadepy.jade_serial import JadeSerialImpl
 from serial.tools import list_ports
+
+from bitcoin_usb.jade_network import jade_http_request
 
 from .core import (
     Progress,
@@ -56,7 +60,7 @@ def _select_release(index, config, current):
     return release
 
 
-def prepare(path: str, progress: Progress) -> UpdatePlan:
+def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) -> UpdatePlan:
     paths = ensure_single_firmware_device(_ports(), "potential Jade")
     if one(paths, "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
@@ -65,9 +69,11 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
     board, config, current, mac = identity = _identity(info)
     root = f"https://{HOST}/bin/{BOARDS[board]}"
     progress("Downloading official Jade release metadata", None)
-    release = _select_release(json.loads(download(root + "/index.json", HOST)), config, current)
+    release = _select_release(
+        json.loads(download(root + "/index.json", HOST, proxy_info=proxy_info)), config, current
+    )
     target = release["version"]
-    data = download(root + "/" + release["filename"], HOST)
+    data = download(root + "/" + release["filename"], HOST, proxy_info=proxy_info)
     verify_sha256(data, release["cmphash"])
     if not re.fullmatch(r"[0-9a-fA-F]{64}", release["fwhash"]):
         raise ValueError("Missing final Jade firmware hash.")
@@ -89,7 +95,11 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
             if fresh.get("JADE_STATE") not in {"READY", "UNINIT"}:
                 report("Unlock Jade and approve authentication on the device", None)
                 network = "testnet" if fresh.get("JADE_NETWORKS") == "TEST" else "mainnet"
-                if not jade.auth_user(network, epoch=int(time.time())):
+                if not jade.auth_user(
+                    network,
+                    epoch=int(time.time()),
+                    http_request_fn=partial(jade_http_request, proxy_info=proxy_info) if proxy_info else None,
+                ):
                     raise RuntimeError("Jade authentication was not approved.")
 
             def uploaded(written, total, _reply):

@@ -10,6 +10,7 @@ import bdkpython as bdk
 import hwilib.commands as hwi_commands
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.signal_tracker import SignalProtocol
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from hwilib.common import Chain
 from hwilib.devices.bitbox02 import Bitbox02Client, CLINoiseConfig
 from hwilib.devices.bitbox02_lib import bitbox02
@@ -41,7 +42,7 @@ from PyQt6.QtWidgets import (
 
 from bitcoin_usb.firmware.core import DEVICE_OPERATION_LOCK
 from bitcoin_usb.i18n import translate
-from bitcoin_usb.jade_ble_client import JadeBleClient
+from bitcoin_usb.jade_ble_client import JadeBleClient, JadeUsbProxyClient
 from bitcoin_usb.trezor_thp import TrezorThpClient, is_trezor_modern_device
 from bitcoin_usb.util import run_script
 
@@ -341,11 +342,13 @@ class USBDevice(BaseDevice, QObject):
         network: bdk.Network,
         loop_in_thread: LoopInThread | None = None,
         initalization_label: str = "",
+        proxy_info: ProxyInfo | None = None,
     ):
         QObject.__init__(self)
         BaseDevice.__init__(self, network=network)
         self.initalization_label = initalization_label
         self.selected_device = selected_device
+        self.proxy_info = proxy_info
         self.lock = DEVICE_OPERATION_LOCK
         self.loop_in_thread = loop_in_thread
         self.client: HardwareWalletClient | None = None
@@ -399,6 +402,11 @@ class USBDevice(BaseDevice, QObject):
                 serial_number=self.selected_device.get("bluetooth_serial_number"),
                 device_address=self.selected_device.get("bluetooth_address"),
                 chain=bdknetwork_to_chain(self.network),
+                proxy_info=self.proxy_info,
+            )
+        elif self.selected_device.get("type") == "jade" and self.proxy_info:
+            self.client = JadeUsbProxyClient(
+                self.selected_device["path"], bdknetwork_to_chain(self.network), self.proxy_info
             )
         elif is_trezor_modern_device(self.selected_device):
             self.client = TrezorThpClient(

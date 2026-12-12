@@ -119,7 +119,7 @@ def test_bitbox_attestation_failure_aborts_and_is_reported_on_main_thread() -> N
     ):
         plan = bitbox02.prepare("/dev/bitbox", progress)
         with (
-            patch.dict(dialog.UPDATERS, {"bitbox02": lambda path, report: plan}),
+            patch.dict(dialog.UPDATERS, {"bitbox02": lambda path, report, proxy_info=None: plan}),
             patch.object(dialog, "_run", side_effect=run_in_worker),
             patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes),
             patch.object(QMessageBox, "critical", side_effect=show_error),

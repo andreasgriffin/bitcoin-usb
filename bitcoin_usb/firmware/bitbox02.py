@@ -10,6 +10,7 @@ import re
 import struct
 
 import hid
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from hwilib.devices.bitbox02 import Bitbox02Client
 from hwilib.devices.bitbox02_lib.bitbox02 import bootloader as bl
 from hwilib.devices.bitbox02_lib.communication import devices, u2fhid
@@ -100,7 +101,7 @@ def _check_intermediate_upgrades(current: int, target: int, boot_version: str) -
         raise RuntimeError("BitBox02 requires an intermediate upgrade; use BitBoxApp.")
 
 
-def prepare(path: str, progress: Progress) -> UpdatePlan:
+def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) -> UpdatePlan:
     info = _normal_device()
     if info["path"].decode() != path:
         raise RuntimeError("Selected BitBox02 USB path is no longer available.")
@@ -114,11 +115,11 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
     expected_boot, expected_magic, edition = editions[product]
     current = _version(info)
     progress("Downloading official BitBox02 release metadata", None)
-    releases = json.loads(download(RELEASES_URL, "api.github.com"))
+    releases = json.loads(download(RELEASES_URL, "api.github.com", proxy_info=proxy_info))
     target, url, digest = _select_release(releases, edition)
     require_upgrade(current, target)
     progress("Downloading signed BitBox02 firmware", None)
-    data = download(url, "github.com", redirect_hosts=ASSET_HOSTS)
+    data = download(url, "github.com", redirect_hosts=ASSET_HOSTS, proxy_info=proxy_info)
     verify_sha256(data, digest)
     magic, sigdata, payload = bl.parse_signed_firmware(data)
     if magic != expected_magic:

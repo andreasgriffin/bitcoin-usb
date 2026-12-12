@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 
 Progress = Callable[[str, int | None], None]
 DEVICE_OPERATION_LOCK = threading.Lock()
@@ -85,19 +86,29 @@ def read_image(path: Path, sha256: str) -> bytes:
 
 
 def download(
-    url: str, host: str, limit: int = MAX_IMAGE_BYTES, redirect_hosts: tuple[str, ...] = ()
+    url: str,
+    host: str,
+    limit: int = MAX_IMAGE_BYTES,
+    redirect_hosts: tuple[str, ...] = (),
+    proxy_info: ProxyInfo | None = None,
 ) -> bytes:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != host or parsed.fragment:
         raise ValueError("Unexpected firmware download URL.")
-    with requests.get(url, timeout=(10, 30), stream=True, allow_redirects=False) as response:
+    with requests.get(
+        url,
+        timeout=(10, 30),
+        stream=True,
+        allow_redirects=False,
+        proxies=proxy_info.get_requests_proxy_dict() if proxy_info else None,
+    ) as response:
         if response.status_code in {301, 302, 303, 307, 308} and redirect_hosts:
             location = response.headers.get("Location", "")
             destination = urlsplit(location).netloc
             if destination not in redirect_hosts:
                 raise ValueError("Unexpected firmware download redirect.")
             # Permit one redirect to an explicitly trusted release-asset host.
-            return download(location, destination, limit)
+            return download(location, destination, limit, proxy_info=proxy_info)
         if response.status_code != 200:
             raise RuntimeError(f"Firmware server returned HTTP {response.status_code}.")
         data = bytearray()
