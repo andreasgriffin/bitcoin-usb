@@ -215,7 +215,8 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
 
                     report("Installing signed Trezor firmware", None)
                     session = client.get_session(passphrase=None)
-                    ensure_single_firmware_device(_paths(), "Trezor")
+                    if ensure_single_firmware_device(_paths(), "Trezor") != [path]:
+                        raise RuntimeError("Trezor USB connection changed before firmware installation.")
                     flash_started = True
                     firmware.update(session, payload, uploaded)
             except RESTART_ERRORS as exc:

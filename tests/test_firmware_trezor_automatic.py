@@ -89,7 +89,7 @@ def upgrade(monkeypatch):
     monkeypatch.setattr(trezor.cli, "extract_embedded_fw", Mock(return_value=firmware_data))
     monkeypatch.setattr(trezor.device, "reboot_to_bootloader", Mock(side_effect=reboot))
     monkeypatch.setattr(trezor.firmware, "update", Mock(side_effect=flash))
-    with patch.object(trezor, "ensure_single_firmware_device"):
+    with patch.object(trezor, "ensure_single_firmware_device", wraps=core.ensure_single_firmware_device):
         yield SimpleNamespace(
             path=path, current=current, bootloader=bootloader, updated=updated, active=active, image=image
         )
@@ -158,9 +158,10 @@ def test_multiple_devices_error_during_bootloader_wait_is_preserved(upgrade):
 def test_multiple_trezors_before_upload_are_rejected(upgrade):
     plan = trezor.prepare(upgrade.path, Mock())
 
-    def check_devices(find_devices: Any, vendor: str) -> None:
+    def check_devices(find_devices: Any, vendor: str) -> Any:
         if upgrade.bootloader.get_session.call_count:
             raise trezor.MultipleFirmwareDevices("Connect only one")
+        return find_devices
 
     with (
         patch.object(trezor, "ensure_single_firmware_device", side_effect=check_devices),
@@ -173,9 +174,10 @@ def test_multiple_trezors_before_upload_are_rejected(upgrade):
 def test_multiple_trezors_during_verification_are_reported(upgrade):
     plan = trezor.prepare(upgrade.path, Mock())
 
-    def check_devices(find_devices: Any, vendor: str) -> None:
+    def check_devices(find_devices: Any, vendor: str) -> Any:
         if trezor.firmware.update.called:
             raise trezor.MultipleFirmwareDevices("Connect only one")
+        return find_devices
 
     with (
         patch.object(trezor, "ensure_single_firmware_device", side_effect=check_devices),
@@ -183,6 +185,34 @@ def test_multiple_trezors_during_verification_are_reported(upgrade):
     ):
         plan.install(Mock())
     trezor.firmware.update.assert_called_once()
+
+
+@pytest.mark.parametrize("final_paths", ["selected", "none", "different", "multiple"])
+def test_final_preupload_enumeration_requires_selected_trezor(upgrade, final_paths: str) -> None:
+    plan = trezor.prepare(upgrade.path, Mock())
+    paths_by_case = {
+        "selected": [upgrade.path],
+        "none": [],
+        "different": ["webusb:other"],
+        "multiple": [upgrade.path, "webusb:other"],
+    }
+
+    def paths() -> list[str]:
+        if upgrade.bootloader.get_session.call_count and not trezor.firmware.update.called:
+            return paths_by_case[final_paths]
+        return [upgrade.path]
+
+    with patch.object(trezor, "_paths", side_effect=paths):
+        if final_paths == "selected":
+            plan.install(Mock())
+        else:
+            message = (
+                "Connect only one" if final_paths == "multiple" else "connection changed before firmware"
+            )
+            with pytest.raises(RuntimeError, match=message):
+                plan.install(Mock())
+
+    assert trezor.firmware.update.call_count == (1 if final_paths == "selected" else 0)
 
 
 @pytest.mark.parametrize("phase", ["bootloader", "verification"])
