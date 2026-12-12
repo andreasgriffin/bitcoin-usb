@@ -127,6 +127,10 @@ def prepare(path: str, progress: Progress) -> UpdatePlan:
             raise ValueError("Trezor firmware fingerprint mismatch.")
         if image.model() is None or image.model().name != model:
             raise ValueError("Firmware does not match the exact Trezor hardware model.")
+        if not isinstance(image, firmware.VendorFirmware):
+            raise ValueError("Cannot verify the version of this Trezor firmware image.")
+        if tuple(image.firmware.header.version[:3]) != version(target):
+            raise ValueError("Trezor firmware image version does not match the advertised release.")
         header = _automatic_upgrade_header(client, data)
 
     def install(report: Progress) -> None:

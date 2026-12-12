@@ -42,7 +42,8 @@ def upgrade(monkeypatch):
     )
     mode = {"value": trezor.USBID_TREZOR_CORE}
     active: list[SimpleNamespace] = []
-    image = Mock()
+    image = Mock(spec=trezor.firmware.VendorFirmware)
+    image.firmware = SimpleNamespace(header=SimpleNamespace(version=(2, 9, 0, 0)))
     image.model.return_value = SimpleNamespace(name="T3W1")
     image.digest.return_value = bytes.fromhex("ab" * 32)
     metadata = json.dumps([{"version": [2, 9, 0], "url_bitcoinonly": "image"}]).encode()
@@ -87,7 +88,9 @@ def upgrade(monkeypatch):
     monkeypatch.setattr(trezor.cli, "extract_embedded_fw", Mock(return_value=firmware_data))
     monkeypatch.setattr(trezor.device, "reboot_to_bootloader", Mock(side_effect=reboot))
     monkeypatch.setattr(trezor.firmware, "update", Mock(side_effect=flash))
-    return SimpleNamespace(path=path, current=current, bootloader=bootloader, updated=updated, active=active)
+    return SimpleNamespace(
+        path=path, current=current, bootloader=bootloader, updated=updated, active=active, image=image
+    )
 
 
 def test_automatic_upgrade_requests_reboot_only_after_confirmation(upgrade):
@@ -111,6 +114,15 @@ def test_non_strict_update_rejected_before_confirmation(upgrade):
     trezor.cli._is_strict_update.return_value = False
     with pytest.raises(RuntimeError, match="Automatic firmware upgrade is unavailable"):
         trezor.prepare(upgrade.path, Mock())
+    trezor.device.reboot_to_bootloader.assert_not_called()
+    trezor.firmware.update.assert_not_called()
+
+
+def test_image_version_mismatch_rejected_before_confirmation(upgrade):
+    upgrade.image.firmware.header.version = (2, 8, 1, 0)
+    with pytest.raises(ValueError, match="image version does not match"):
+        trezor.prepare(upgrade.path, Mock())
+    upgrade.image.verify.assert_called_once()
     trezor.device.reboot_to_bootloader.assert_not_called()
     trezor.firmware.update.assert_not_called()
 
