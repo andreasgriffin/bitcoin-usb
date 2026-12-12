@@ -135,7 +135,9 @@ class ToolGui(QMainWindow):
         device_layout = QVBoxLayout(device_tab)
         firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
         firmware_layout = QVBoxLayout(firmware_group)
-        firmware_button = QPushButton(self.tr("Update hardware wallet firmware"), firmware_group)
+        firmware_button = QPushButton(
+            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
+        )
         firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
         firmware_layout.addWidget(firmware_button)
         device_layout.addWidget(firmware_group)
