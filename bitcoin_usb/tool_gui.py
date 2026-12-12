@@ -155,7 +155,7 @@ class ToolGui(QMainWindow):
 
         reset_group = QGroupBox(self.tr("Reset"), device_tab)
         reset_layout = QVBoxLayout(reset_group)
-        reset_description = QLabel(self.tr("Supported: Trezor, KeepKey, BitBox01 and BitBox02."), reset_group)
+        reset_description = QLabel(self.tr("Supported: Trezor, KeepKey and BitBox02."), reset_group)
         reset_description.setWordWrap(True)
         reset_layout.addWidget(reset_description)
         self.wipe_button = SpinningButton(
