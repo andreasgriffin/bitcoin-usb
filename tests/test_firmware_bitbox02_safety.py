@@ -1,6 +1,7 @@
 """Safety checks before and after BitBox02 firmware installation."""
 
 import struct
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,8 +42,9 @@ def test_intermediate_upgrade_boundaries(current: int, target: int, boot: str, a
             bitbox02._check_intermediate_upgrades(current, target, boot)
 
 
-def test_linux_libusb_paths_preserve_physical_port() -> None:
-    with patch.object(bitbox02.sys, "platform", "linux"):
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_libusb_paths_preserve_physical_port(platform: str) -> None:
+    with patch.object(sys, "platform", platform):
         assert bitbox02._usb_port(b"1-2.3:1.0") == "1-2.3"
         assert bitbox02._usb_port(b"1-2.3:2.1") == "1-2.3"
         assert bitbox02._usb_port(b"1-2.4:1.0") != "1-2.3"
@@ -60,7 +62,7 @@ def test_linux_hidraw_resolves_physical_port(tmp_path: Path) -> None:
     interface = tmp_path / "class" / "hidraw" / "hidraw9"
     interface.mkdir(parents=True)
     (interface / "device").symlink_to(node)
-    with patch.object(bitbox02.sys, "platform", "linux"), patch.object(bitbox02, "SYSFS_ROOT", tmp_path):
+    with patch.object(bitbox02, "SYSFS_ROOT", tmp_path):
         assert bitbox02._usb_port(b"/dev/hidraw9") == "1-2.3"
         (usb / "idVendor").write_text("ffff\n")
         with pytest.raises(RuntimeError, match="BitBoxApp"):
@@ -69,10 +71,11 @@ def test_linux_hidraw_resolves_physical_port(tmp_path: Path) -> None:
             bitbox02._usb_port(b"/dev/hidraw10")
 
 
-def test_unsupported_platform_fails_closed() -> None:
-    with patch.object(bitbox02.sys, "platform", "win32"):
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_unrecognized_native_paths_fail_closed(platform: str) -> None:
+    with patch.object(sys, "platform", platform):
         with pytest.raises(RuntimeError, match="BitBoxApp"):
-            bitbox02._usb_port(b"1-2:1.0")
+            bitbox02._usb_port(b"unrecognized-native-hid-path")
 
 
 @pytest.fixture
@@ -98,7 +101,6 @@ def upgrade() -> Any:
     boot.version = "1.2.3"
     boot.versions.return_value = (57, 1)
     with ExitStack() as stack:
-        stack.enter_context(patch.object(bitbox02.sys, "platform", "linux"))
         stack.enter_context(patch.object(bitbox02, "_normal_device", return_value=info))
         stack.enter_context(patch.object(bitbox02, "_version", side_effect=["9.28.0", "9.29.0"]))
         stack.enter_context(patch.object(bitbox02, "download", side_effect=[b"[]", b"image"]))

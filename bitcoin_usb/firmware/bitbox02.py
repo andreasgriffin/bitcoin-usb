@@ -8,7 +8,6 @@ allowing an erase. Nova radio firmware and recovery are not handled here.
 import json
 import re
 import struct
-import sys
 from pathlib import Path
 
 import hid
@@ -72,13 +71,11 @@ def _version(info) -> str:
 
 
 def _usb_port(path: bytes) -> str:
-    """Identify a Linux USB bus and port chain, independent of the HID interface.
+    """Identify a USB bus and port chain, independent of the HID interface.
 
     This detects port changes, not a physical swap on the very same port.
     """
     error = "Cannot establish BitBox02 USB port continuity; use BitBoxApp."
-    if sys.platform != "linux":
-        raise RuntimeError(error)
     try:
         name = path.decode("ascii")
     except UnicodeDecodeError as exc:
