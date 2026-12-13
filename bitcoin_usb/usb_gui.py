@@ -18,9 +18,7 @@ from bitcoin_safe_lib.proxy_info import ProxyInfo
 from bitcoin_safe_lib.util_os import xdg_open_file
 from bleak import BleakClient, BleakScanner
 from cbor2 import CBORDecodeEOF
-from hwilib.devices import trezor as hwi_trezor
 from hwilib.devices.bitbox02 import Bitbox02Client
-from hwilib.devices.bitbox02_lib.communication import devices as bitbox_devices
 from hwilib.devices.jadepy.jade_serial import JadeSerialImpl
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QIcon
@@ -53,29 +51,26 @@ def _merge_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(merged.values())
 
 
-def _jade_ports() -> list[dict[str, Any]]:
-    return [
-        {
-            "type": "jade",
-            "model": "jade",
-            "path": port.device,
-            "needs_pin_sent": False,
-            "needs_passphrase_sent": False,
-        }
-        for port in list_ports.comports()
-        if (port.vid, port.pid) in JadeSerialImpl.JADE_DEVICE_IDS
-    ]
-
-
 def enumerate_available_devices(
-    allow_emulators: bool, chain, proxy_info: ProxyInfo | None = None
+    allow_emulators: bool, chain, proxy_info: ProxyInfo | None = None, usb_only: bool = False
 ) -> list[dict[str, Any]]:
+    allow_emulators = allow_emulators and not usb_only
     if proxy_info is None:
         devices = hwi_commands.enumerate(allow_emulators=allow_emulators, chain=chain)
     else:
         # HWI's Jade enumerator authenticates without a proxy. Discover its serial
         # ports without opening them; authentication happens in JadeUsbProxyClient.
-        devices = _jade_ports()
+        devices = [
+            {
+                "type": "jade",
+                "model": "jade",
+                "path": port.device,
+                "needs_pin_sent": False,
+                "needs_passphrase_sent": False,
+            }
+            for port in list_ports.comports()
+            if (port.vid, port.pid) in JadeSerialImpl.JADE_DEVICE_IDS
+        ]
         for name in hwi_devices.__all__:
             if name == "jade":
                 continue
@@ -84,7 +79,7 @@ def enumerate_available_devices(
                 devices.extend(module.enumerate(None, False, chain, allow_emulators))
             except ImportError as exc:
                 logger.warning("Cannot enumerate %s devices: %s", name, exc)
-    return _merge_devices(devices + enumerate_trezor_thp_devices())
+    return _merge_devices(devices + enumerate_trezor_thp_devices(usb_only=usb_only))
 
 
 def is_ble_available() -> bool:
@@ -165,7 +160,7 @@ class USBGui(QObject):
     def set_autoscan_mode(self, autoscan_mode: AutoScanMode) -> None:
         self.autoscan_mode = autoscan_mode
 
-    def get_devices(self) -> list[dict[str, Any]]:
+    def get_devices(self, usb_only: bool = False) -> list[dict[str, Any]]:
         "Enumerate available HWI devices."
         allow_emulators = True
         if self.allow_emulators_only_for_testnet_works:
@@ -178,38 +173,27 @@ class USBGui(QObject):
             allow_emulators=allow_emulators,
             chain=bdknetwork_to_chain(self.network),
             proxy_info=self.proxy_info,
+            usb_only=usb_only,
         )
 
-    def _get_firmware_devices(self) -> list[dict[str, Any]]:
-        # Avoid wallet authentication during Jade and BitBox discovery.
-        devices = _jade_ports()
-        devices.extend(
-            {"type": "bitbox02", "model": info["product_string"], "path": info["path"].decode()}
-            for info in bitbox_devices.get_any_bitbox02s()
-        )
-        devices.extend(hwi_trezor.enumerate(chain=bdknetwork_to_chain(self.network), allow_emulators=False))
-        devices.extend(enumerate_trezor_thp_devices(usb_only=True))
-        return _merge_devices(devices)
-
-    def get_device(self, firmware_only: bool = False) -> dict[str, Any] | None:
-        "Returns the found devices WITHOUT unlocking them first.  Misses the fingerprints"
+    def get_device(self, usb_only: bool = False) -> dict[str, Any] | None:
+        """Select a device using normal HWI discovery, which may prompt for unlock."""
         bluetooth_scan_callback: Callable[[], list[dict[str, Any]]] | None = None
-        if self.enable_bluetooth and not firmware_only:
+        if self.enable_bluetooth:
             bluetooth_scan_callback = self.get_bluetooth_devices
 
         dialog = DeviceDialog(
             self._parent,
             network=self.network,
             loop_in_thread=self.loop_in_thread,
-            usb_scan_callback=self._get_firmware_devices if firmware_only else self.get_devices,
+            usb_scan_callback=partial(self.get_devices, usb_only=usb_only),
+            usb_only=usb_only,
             bluetooth_scan_callback=bluetooth_scan_callback,
             install_udev_callback=self.linux_cmd_install_udev_as_sudo
             if platform.system() == "Linux"
             else None,
             autoselect_if_1_device=self.autoselect_if_1_device,
-            autoscan_mode=AutoScanMode.USB
-            if firmware_only and self.autoscan_mode is AutoScanMode.BLUETOOTH
-            else self._get_dialog_autoscan_mode(bluetooth_scan_callback),
+            autoscan_mode=self._get_dialog_autoscan_mode(bluetooth_scan_callback),
             window_icon=self.window_icon,
         )
         if dialog.exec():
@@ -447,7 +431,7 @@ class USBGui(QObject):
     def update_firmware(self, parent: QWidget | None = None) -> bool:
         """Select the USB device and run the explicit firmware update dialog."""
         try:
-            selected_device = self.get_device(firmware_only=True)
+            selected_device = self.get_device(usb_only=True)
             if selected_device is None:
                 return False
             return show_firmware_dialog(

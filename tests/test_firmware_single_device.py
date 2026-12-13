@@ -38,7 +38,7 @@ def test_firmware_selection_rejects_unsupported_devices_before_preparation(
         patch.object(dialog, "_run") as prepare,
     ):
         assert gui.update_firmware() is False
-    picker.assert_called_once_with(firmware_only=True)
+    picker.assert_called_once_with(usb_only=True)
     message.assert_called_once()
     text = message.call_args.args[2]
     assert all(name in text for name in ("Trezor", "Jade", "BitBox02", "USB"))
@@ -61,7 +61,7 @@ def test_firmware_selection_passes_supported_device_to_update_dialog(selected_de
         patch("bitcoin_usb.usb_gui.show_firmware_dialog", return_value=True) as update,
     ):
         assert gui.update_firmware() is True
-    picker.assert_called_once_with(firmware_only=True)
+    picker.assert_called_once_with(usb_only=True)
     assert update.call_args.args[2] == selected_device
 
 
@@ -189,39 +189,35 @@ def test_confirmation_only_requests_other_devices_of_same_vendor_be_disconnected
     assert f"disconnect other {display} devices" in warning.call_args.args[2]
 
 
-def test_firmware_picker_scans_physical_usb_without_jade_authentication() -> None:
-    from types import SimpleNamespace
-
+def test_firmware_picker_uses_hwi_without_bluetooth_or_emulators(monkeypatch: pytest.MonkeyPatch) -> None:
     import bdkpython as bdk
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication
 
     from bitcoin_usb import trezor_thp, usb_gui
-    from bitcoin_usb.dialogs import AutoScanMode
+    from bitcoin_usb.dialogs import AutoScanMode, DeviceDialog
 
-    gui = USBGui(
-        network=bdk.Network.REGTEST,
-        loop_in_thread=Mock(),
-        autoscan_mode=AutoScanMode.BLUETOOTH,
-        autoselect_if_1_device=True,
-    )
-    jade_port = SimpleNamespace(device="/dev/jade", vid=0x10C4, pid=0xEA60)
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        app = QApplication([])
+    gui = USBGui(network=bdk.Network.REGTEST, loop_in_thread=Mock(), autoscan_mode=AutoScanMode.BLUETOOTH)
     udp = Mock(PATH_PREFIX="udp")
+    jade = {"type": "jade", "path": "/dev/jade"}
+
+    def inspect_picker(picker: DeviceDialog) -> int:
+        assert picker.bluetooth_scan_callback is None
+        assert picker.autoscan_mode is AutoScanMode.USB
+        assert picker.usb_scan_callback() == [jade]
+        return 0
+
     with (
-        patch.object(usb_gui, "DeviceDialog") as picker,
-        patch.object(usb_gui.list_ports, "comports", return_value=[jade_port]),
-        patch.object(usb_gui.bitbox_devices, "get_any_bitbox02s", return_value=[]),
-        patch.object(usb_gui.hwi_commands, "enumerate") as hwi_scan,
-        patch.object(usb_gui.hwi_trezor, "enumerate", return_value=[]) as trezor_scan,
+        patch.object(DeviceDialog, "exec", inspect_picker),
+        patch.object(usb_gui.hwi_commands, "enumerate", return_value=[jade]) as scan,
         patch.object(trezor_thp, "trezorlib_all_transports", return_value=[udp]),
     ):
-        picker.return_value.exec.return_value = False
         assert not gui.update_firmware()
-        options = picker.call_args.kwargs
-        assert options["bluetooth_scan_callback"] is None
-        assert options["autoscan_mode"] is AutoScanMode.USB
-        assert [item["path"] for item in options["usb_scan_callback"]()] == [jade_port.device]
-        hwi_scan.assert_not_called()
+        assert scan.call_args.kwargs["allow_emulators"] is False
         udp.enumerate.assert_not_called()
-        assert trezor_scan.call_args.kwargs["allow_emulators"] is False
-        gui.get_device()
-        assert picker.call_args.kwargs["autoscan_mode"] is AutoScanMode.BLUETOOTH
-        assert picker.call_args.kwargs["bluetooth_scan_callback"] == gui.get_bluetooth_devices
+        assert gui.autoscan_mode is AutoScanMode.BLUETOOTH
+    assert app is QCoreApplication.instance()
