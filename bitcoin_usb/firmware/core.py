@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlsplit
 
 import requests
@@ -15,6 +16,17 @@ from bitcoin_safe_lib.proxy_info import ProxyInfo
 Progress = Callable[[str, int | None], None]
 DEVICE_OPERATION_LOCK = threading.Lock()
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
+
+
+class Downloader(Protocol):
+    def __call__(
+        self,
+        url: str,
+        host: str,
+        limit: int = MAX_IMAGE_BYTES,
+        redirect_hosts: tuple[str, ...] = (),
+        proxy_info: ProxyInfo | None = None,
+    ) -> bytes: ...
 
 
 @dataclass(frozen=True)

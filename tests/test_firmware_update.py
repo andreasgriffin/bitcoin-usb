@@ -115,3 +115,62 @@ def test_jade_development_and_unknown_board_rejected():
         jade._identity({"JADE_FEATURES": "DEV"})
     with pytest.raises(ValueError, match="Unsupported"):
         jade._identity({"JADE_FEATURES": "SB", "BOARD_TYPE": "unknown"})
+
+
+def test_download_keeps_qt_events_running_and_propagates_errors() -> None:
+    import threading
+
+    import pytest
+    from PyQt6.QtCore import QCoreApplication, QTimer
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        app = QCoreApplication([])
+    main_thread = threading.get_ident()
+    released = threading.Event()
+    worker_threads: list[int] = []
+
+    def slow_download(*args: object) -> bytes:
+        worker_threads.append(threading.get_ident())
+        if not released.wait(2):
+            raise TimeoutError("Qt did not process the timer")
+        return b"firmware"
+
+    QTimer.singleShot(0, released.set)
+    with patch.object(dialog, "download", side_effect=slow_download):
+        assert dialog._download_with_events("https://example.com/image", "example.com") == b"firmware"
+    assert worker_threads and worker_threads[0] != main_thread
+
+    with patch.object(dialog, "download", side_effect=ValueError("download failed")):
+        with pytest.raises(ValueError, match="download failed"):
+            dialog._download_with_events("https://example.com/image", "example.com")
+    assert app is QCoreApplication.instance()
+
+
+@pytest.mark.parametrize("vendor", ["jade", "bitbox02", "trezor"])
+def test_inline_preparation_receives_responsive_downloader(vendor: str) -> None:
+    from PyQt6.QtWidgets import QMessageBox
+
+    used: list[bytes] = []
+
+    def prepare(
+        path: str, report: core.Progress, proxy_info: object = None, downloader: core.Downloader | None = None
+    ) -> core.UpdatePlan:
+        assert downloader is not None
+        used.append(downloader("https://example.com/image", "example.com"))
+        return core.UpdatePlan(vendor, "1.0.0", "1.0.1", "verified", lambda progress: None)
+
+    def run(parent: object, loop: object, operation: object, run_in_worker: bool) -> object:
+        assert callable(operation)
+        return operation(lambda message, percent: None)
+
+    with (
+        patch.dict(dialog.UPDATERS, {vendor: prepare}),
+        patch.object(dialog, "download", return_value=b"firmware"),
+        patch.object(dialog, "_run", side_effect=run),
+        patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.No),
+    ):
+        assert not dialog.show_firmware_dialog(
+            None, None, {"type": vendor, "path": "usb:path"}, run_in_worker=False
+        )
+    assert used == [b"firmware"]

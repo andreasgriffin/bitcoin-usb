@@ -14,6 +14,7 @@ from serial.tools import list_ports
 from bitcoin_usb.jade_network import jade_http_request
 
 from .core import (
+    Downloader,
     Progress,
     UpdatePlan,
     download,
@@ -60,7 +61,10 @@ def _select_release(index, config, current):
     return release
 
 
-def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) -> UpdatePlan:
+def prepare(
+    path: str, progress: Progress, proxy_info: ProxyInfo | None = None, downloader: Downloader | None = None
+) -> UpdatePlan:
+    fetch = downloader or download
     paths = ensure_single_firmware_device(_ports(), "potential Jade")
     if one(paths, "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
@@ -70,10 +74,11 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
     root = f"https://{HOST}/bin/{BOARDS[board]}"
     progress("Downloading official Jade release metadata", None)
     release = _select_release(
-        json.loads(download(root + "/index.json", HOST, proxy_info=proxy_info)), config, current
+        json.loads(fetch(root + "/index.json", HOST, proxy_info=proxy_info)), config, current
     )
     target = release["version"]
-    data = download(root + "/" + release["filename"], HOST, proxy_info=proxy_info)
+    progress("Downloading signed Jade firmware", None)
+    data = fetch(root + "/" + release["filename"], HOST, proxy_info=proxy_info)
     verify_sha256(data, release["cmphash"])
     if not re.fullmatch(r"[0-9a-fA-F]{64}", release["fwhash"]):
         raise ValueError("Missing final Jade firmware hash.")

@@ -20,12 +20,12 @@ real funds as an initial test.
   configuration preserved. Requires compressed and final hashes. The device
   enforces secure boot; the metadata hash is not independent authentication.
   Authentication may contact Blockstream's PIN server if the Jade is locked.
-- BitBox02: original Bitcoin-only and Multi editions only. Automatically select
+- BitBox02 and BitBox02 Nova: main firmware for Bitcoin-only and Multi editions. Automatically select
   the latest matching stable firmware asset from the official GitHub release list
   (most recent 100 releases), and verify its GitHub-provided SHA-256. The digest
   is not independent signature authentication. Container edition and monotonic
   signing/firmware counters are checked before erase; the device validates signatures.
-  Nova (including its radio firmware), recovery from bootloader-only state and
+  Nova radio firmware, recovery from bootloader-only state and
   unsigned/development images are outside scope. Use the BitBoxApp for those.
 - No BLE, downgrades, beta images, delta updates, automatic intermediate updates,
   automatic background downloads, or unattended flashing. Some legitimate vendor
@@ -85,8 +85,8 @@ For each model/edition on Linux, Windows, macOS:
   vendor recovery testing. Never interrupt a real-wallet flash deliberately.
 - Test other signing calls against the shared lock and check that failures close
   handles and release locks. Check macOS responsiveness and Qt modal behavior.
-- Test Safe 7, supported Trezor Core models, both Jade generations/board variants
-  and both original BitBox02 editions independently before advertising support.
+- Test Safe 7, supported Trezor Core models, both Jade generations/board variants,
+  and both editions of BitBox02 and Nova independently before advertising support.
   Confirm that Trezor One is refused by the explicit updater.
 
 Reference implementations inspected:

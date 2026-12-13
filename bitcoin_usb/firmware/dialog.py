@@ -1,13 +1,14 @@
 """Opt-in Qt firmware update workflow for an already selected USB device."""
 
 import platform
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
 from hwilib.devices.bitbox02 import SIMULATOR_PATH as BITBOX02_SIMULATOR_PATH
 from hwilib.devices.jade import SIMULATOR_PATH as JADE_SIMULATOR_PATH
-from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
     QLabel,
@@ -19,9 +20,29 @@ from PyQt6.QtWidgets import (
 from bitcoin_usb.util import run_device_task
 
 from . import bitbox02, jade, trezor
-from .core import FirmwareUpToDate, exclusive
+from .core import MAX_IMAGE_BYTES, FirmwareUpToDate, download, exclusive
 
 UPDATERS = {"trezor": trezor.prepare, "jade": jade.prepare, "bitbox02": bitbox02.prepare}
+
+
+def _download_with_events(
+    url: str,
+    host: str,
+    limit: int = MAX_IMAGE_BYTES,
+    redirect_hosts: tuple[str, ...] = (),
+    proxy_info: ProxyInfo | None = None,
+) -> bytes:
+    """Keep Qt responsive while network I/O runs away from the USB thread."""
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(download, url, host, limit, redirect_hosts, proxy_info)
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.timeout.connect(lambda: loop.quit() if future.done() else None)
+        timer.start(50)
+        if not future.done():
+            loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        timer.stop()
+        return future.result()
 
 
 def supported_devices_text() -> str:
@@ -124,9 +145,10 @@ def show_firmware_dialog(
     try:
         if not isinstance(path, str) or not path:
             raise ValueError(tr("The selected device has no USB path."))
-        plan = _run(
-            parent, loop_in_thread, partial(UPDATERS[vendor], path, proxy_info=proxy_info), run_in_worker
-        )
+        prepare = partial(UPDATERS[vendor], path, proxy_info=proxy_info)
+        if not run_in_worker:
+            prepare = partial(prepare, downloader=_download_with_events)
+        plan = _run(parent, loop_in_thread, prepare, run_in_worker)
         if plan is None:
             raise RuntimeError("Firmware preparation did not return an update plan.")
         if (

@@ -18,6 +18,7 @@ from usb1 import USBErrorIO, USBErrorNoDevice, USBErrorPipe, USBErrorTimeout
 from bitcoin_usb.trezor_thp import TrezorThpClient
 
 from .core import (
+    Downloader,
     MultipleFirmwareDevices,
     Progress,
     UpdatePlan,
@@ -116,7 +117,10 @@ def _usb_mode_path(path: str, usb_id: tuple[int, int]) -> str | None:
     return None
 
 
-def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) -> UpdatePlan:
+def prepare(
+    path: str, progress: Progress, proxy_info: ProxyInfo | None = None, downloader: Downloader | None = None
+) -> UpdatePlan:
+    fetch = downloader or download
     if _usb_mode_path(path, USBID_TREZOR_CORE) is None:
         raise RuntimeError("Automatic firmware upgrade is unavailable for this Trezor. Use Trezor Suite.")
     with _client(path) as client:
@@ -126,13 +130,14 @@ def prepare(path: str, progress: Progress, proxy_info: ProxyInfo | None = None) 
             raise RuntimeError("Cannot identify the Trezor for an automatic firmware upgrade.")
         progress("Downloading official Trezor release metadata", None)
         releases = json.loads(
-            download(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST, proxy_info=proxy_info)
+            fetch(f"https://{HOST}/firmware/{model.lower()}/releases.json", HOST, proxy_info=proxy_info)
         )
         release, target = _select_release(releases, None, current, bitcoin_only)
         if tuple(release.get("min_firmware_version", [])) > version(current):
             raise RuntimeError("Intermediate firmware update required; use Trezor Suite.")
         url, fingerprint = cli.get_url_and_fingerprint_from_release(release, bitcoin_only)
-        data = download(url, HOST, proxy_info=proxy_info)
+        progress("Downloading signed Trezor firmware", None)
+        data = fetch(url, HOST, proxy_info=proxy_info)
         image = firmware.parse(data)
         image.verify()  # production keys only; never accept unsigned or developer images
         if not fingerprint or image.digest().hex() != fingerprint.lower():
