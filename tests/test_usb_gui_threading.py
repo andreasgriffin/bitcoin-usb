@@ -97,7 +97,7 @@ def test_trezor_firmware_update_stops_initialization_after_reboot(monkeypatch) -
 
     fake_client = FakeTrezorClient()
 
-    def fake_run_script(filepath: object, args: list[str]) -> tuple[str, str]:
+    def fake_run_script(filepath: object, args: list[str], proxy_info: object) -> tuple[str, str]:
         firmware_calls.append((filepath, args))
         return "", ""
 

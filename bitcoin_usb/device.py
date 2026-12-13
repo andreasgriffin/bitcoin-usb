@@ -441,7 +441,9 @@ class USBDevice(BaseDevice, QObject):
                     raise TypeError("Bootloader mode was reported by a non-Trezor client.")
                 self.client.close()
                 self.client = None
-                output, error = run_script(filepath, args=["--path", self.selected_device["path"]])
+                output, error = run_script(
+                    filepath, args=["--path", self.selected_device["path"]], proxy_info=self.proxy_info
+                )
                 logger.debug("%s returned output=%s", filepath, output)
                 # Some devices disconnect during a successful update. The legacy
                 # helper does not verify the installed version after reboot.

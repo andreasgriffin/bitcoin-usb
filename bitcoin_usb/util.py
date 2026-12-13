@@ -4,18 +4,31 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.icons import SvgTools
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from PyQt6.QtCore import QEventLoop
 
 logger = logging.getLogger(__name__)
 
 
-def run_script(script_name, args: list[str]):
+def run_script(script_name: Path, args: list[str], proxy_info: ProxyInfo | None = None) -> tuple[str, str]:
+    env = None
+    if proxy_info is not None:
+        # trezorlib uses Requests' environment settings. Override bypass rules
+        # only in the child and keep credentials out of command-line arguments.
+        env = os.environ.copy()
+        env["no_proxy"] = env["NO_PROXY"] = ""
+        for scheme, url in proxy_info.get_requests_proxy_dict().items():
+            key = f"{scheme}_proxy"
+            env[key] = env[key.upper()] = url
+
     # Run the script using the same Python interpreter that's running this script
     process = subprocess.Popen(
-        [sys.executable, script_name] + args,
+        [sys.executable, str(script_name), *args],
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,  # Ensures output is returned as strings

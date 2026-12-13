@@ -97,10 +97,10 @@ def _should_use_local_trezor_client(client: TrezorClient) -> bool:
     )
 
 
-def _enumerate_trezor_transports() -> list[Transport]:
+def _enumerate_trezor_transports(usb_only: bool = False) -> list[Transport]:
     devices: list[Transport] = []
     for transport_cls in trezorlib_all_transports():
-        if transport_cls.PATH_PREFIX == "ble":
+        if transport_cls.PATH_PREFIX == "ble" or (usb_only and transport_cls.PATH_PREFIX != "webusb"):
             continue
         try:
             devices.extend(list(transport_cls.enumerate()))
@@ -111,11 +111,11 @@ def _enumerate_trezor_transports() -> list[Transport]:
     return devices
 
 
-def enumerate_trezor_thp_devices() -> list[dict[str, Any]]:
+def enumerate_trezor_thp_devices(usb_only: bool = False) -> list[dict[str, Any]]:
     app = AppManifest(app_name=TREZOR_APP_NAME)
     devices: list[dict[str, Any]] = []
 
-    for transport in _enumerate_trezor_transports():
+    for transport in _enumerate_trezor_transports(usb_only):
         path = transport.get_path()
         if path.startswith("ble:"):
             transport.close()
