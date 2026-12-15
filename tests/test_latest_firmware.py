@@ -284,11 +284,31 @@ def test_shared_ids_require_matching_revision():
         latest.latest_version("trezor_safe_3", revision="jade")
 
 
-def test_vendor_order_and_escaped_result_links():
+def test_vendor_order():
     from bitcoin_usb.signer_models import SignerModels
-    from bitcoin_usb.tool_gui import _linkify
 
     assert SignerModels.brands()[-1] == "Coinkite"
-    assert _linkify("<error> https://example.com/?a=1&b=2") == (
-        '&lt;error&gt; <a href="https://example.com/?a=1&amp;b=2">https://example.com/?a=1&amp;b=2</a>'
+
+
+def test_gui_result_escapes_text_and_builds_manual_ledger_link():
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    dialog = FirmwareModelDialog()
+    dialog.show_result("<error>", "https://example.com/?a=1&b=2")
+    assert dialog.result_label.text() == (
+        '&lt;error&gt;<br>Source: <a href="https://example.com/?a=1&amp;b=2">'
+        "https://example.com/?a=1&amp;b=2</a>"
     )
+    dialog.vendor_combo.setCurrentText("Ledger")
+    dialog.check_button.click()
+    assert "Ledger Wallet" in dialog.result_label.text()
+    assert '<a href="https://support.ledger.com/article/4404389344913-zd">' in dialog.result_label.text()
+    dialog.close()
+    assert app is QApplication.instance()

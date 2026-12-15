@@ -24,6 +24,18 @@ class LatestFirmware:
     source_url: str
 
 
+class LedgerFirmwareCheckRequired(ValueError):
+    """A vendor requires users to check the firmware version manually."""
+
+    source_url = "https://support.ledger.com/article/4404389344913-zd"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Ledger firmware versions must be checked in Ledger Wallet or its release notes: "
+            + self.source_url
+        )
+
+
 # Keys are explicit so that callers cannot accidentally mix hardware or editions.
 GITHUB_MODELS = {
     "passport-core": "Foundation-Devices/passport2",
@@ -222,10 +234,7 @@ def _latest_for_revision(
     'bitcoin-only'. Other devices use the default edition.
     """
     if model in MANUAL_MODELS:
-        raise ValueError(
-            "Ledger firmware versions must be checked in Ledger Wallet or its release notes: "
-            "https://support.ledger.com/article/4404389344913-zd"
-        )
+        raise LedgerFirmwareCheckRequired()
     fetch = downloader or download
     if model in GITHUB_MODELS:
         repo = GITHUB_MODELS[model]

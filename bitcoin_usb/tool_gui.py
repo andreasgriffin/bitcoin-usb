@@ -1,6 +1,5 @@
 import html
 import platform
-import re
 
 import bdkpython as bdk
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
@@ -33,23 +32,11 @@ from bitcoin_usb.firmware.latest import (
     BITBOX_MODELS,
     JADE_BOARDS,
     TREZOR_MODELS,
+    LedgerFirmwareCheckRequired,
     latest_version,
 )
 from bitcoin_usb.signer_models import SignerModel, SignerModels
 from bitcoin_usb.usb_gui import USBGui
-
-
-def _linkify(text: str) -> str:
-    """Render HTTPS sources as links while escaping all other text."""
-    parts: list[str] = []
-    start = 0
-    for match in re.finditer(r'https://[^\s<>"]+', text):
-        parts.append(html.escape(text[start : match.start()]))
-        url = html.escape(match.group(), quote=True)
-        parts.append(f'<a href="{url}">{url}</a>')
-        start = match.end()
-    parts.append(html.escape(text[start:]))
-    return "".join(parts).replace("\n", "<br>")
 
 
 class FirmwareModelDialog(QDialog):
@@ -134,6 +121,13 @@ class FirmwareModelDialog(QDialog):
     def selected_edition(self) -> str:
         return self.edition_combo.currentData() or self.edition_combo.currentText()
 
+    def show_result(self, message: str, source_url: str | None = None) -> None:
+        text = html.escape(message).replace("\n", "<br>")
+        if source_url:
+            url = html.escape(source_url, quote=True)
+            text += f'<br>{html.escape(self.tr("Source:"))} <a href="{url}">{url}</a>'
+        self.result_label.setText(text)
+
     def check_latest(self) -> None:
         self.check_button.setEnabled(False)
         self.result_label.setText(self.tr("Checking latest firmware…"))
@@ -146,17 +140,17 @@ class FirmwareModelDialog(QDialog):
                 downloader=_download_with_events,
                 revision=self.revision_combo.currentData(),
             )
-            self.result_label.setText(
-                _linkify(
-                    self.tr("Latest available firmware: {version}\nSource: {source}").format(
-                        version=result.version, source=result.source_url
-                    )
-                )
+            self.show_result(
+                self.tr("Latest available firmware: {version}").format(version=result.version),
+                result.source_url,
+            )
+        except LedgerFirmwareCheckRequired as exc:
+            self.show_result(
+                self.tr("Ledger firmware versions must be checked in Ledger Wallet or its release notes."),
+                exc.source_url,
             )
         except Exception as exc:
-            self.result_label.setText(
-                _linkify(self.tr("Could not check firmware: {error}").format(error=exc))
-            )
+            self.show_result(self.tr("Could not check firmware: {error}").format(error=exc))
         finally:
             self.check_button.setEnabled(bool(self.revision_combo.currentData()))
 
