@@ -86,10 +86,14 @@ def _select_release(releases, boot_version, current, bitcoin_only):
     return release, target
 
 
+def _running_version(client) -> str:
+    return ".".join(map(str, client.version))
+
+
 def _installed(client) -> tuple[str, str, bool]:
     if client.features.bootloader_mode:
         raise RuntimeError("Connect Trezor in normal mode to detect its installed firmware edition.")
-    current = ".".join(map(str, client.version))
+    current = _running_version(client)
     return client.model.internal_name, current, cli._should_use_bitcoin_only(client.features)
 
 

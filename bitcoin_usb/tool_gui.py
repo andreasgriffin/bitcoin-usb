@@ -138,6 +138,25 @@ class ToolGui(QMainWindow):
 
         device_tab = QWidget()
         device_layout = QVBoxLayout(device_tab)
+        version_group = QGroupBox(self.tr("Firmware version"), device_tab)
+        version_layout = QVBoxLayout(version_group)
+        version_description = QLabel(
+            self.tr(
+                "Supported over USB: BitBox01, BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
+            ),
+            version_group,
+        )
+        version_description.setWordWrap(True)
+        version_layout.addWidget(version_description)
+        self.firmware_version_button = SpinningButton(
+            text=self.tr("Show firmware version"),
+            signal_stop_spinning=self.usb.signal_end_hwi_blocker,
+            parent=version_group,
+        )
+        self.firmware_version_button.clicked.connect(self.show_firmware_version)
+        version_layout.addWidget(self.firmware_version_button)
+        device_layout.addWidget(version_group)
+
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
         recovery_layout = QVBoxLayout(recovery_group)
         recovery_description = QLabel(
@@ -204,6 +223,15 @@ class ToolGui(QMainWindow):
         self.shortcut_close.activated.connect(self.close)
         self.shortcut_close2 = QShortcut(QKeySequence("ESC"), self)
         self.shortcut_close2.activated.connect(self.close)
+
+    def show_firmware_version(self) -> None:
+        version = self.usb.get_firmware_version()
+        if version is not None:
+            QMessageBox.information(
+                self,
+                self.tr("Firmware version"),
+                self.tr("Installed firmware version: {version}").format(version=version),
+            )
 
     def set_network(self):
         self.usb.set_network(self.combo_network.currentData())

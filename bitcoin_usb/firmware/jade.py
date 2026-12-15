@@ -34,6 +34,10 @@ def _ports():
     return [p.device for p in list_ports.comports() if (p.vid, p.pid) in JadeSerialImpl.JADE_DEVICE_IDS]
 
 
+def _firmware_version(info: dict[str, Any]) -> str:
+    return str(info["JADE_VERSION"])
+
+
 def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
     if info.get("JADE_FEATURES") != "SB":
         raise ValueError("Only secure-boot production Jade devices are supported.")
@@ -43,7 +47,7 @@ def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
     mac = info.get("EFUSEMAC")
     if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-fA-F]{12}", mac):
         raise ValueError("Jade did not report a valid hardware identity (EFUSEMAC).")
-    return board, info["JADE_CONFIG"].lower(), info["JADE_VERSION"], mac.upper()
+    return board, info["JADE_CONFIG"].lower(), _firmware_version(info), mac.upper()
 
 
 def _select_release(index, config, current):
