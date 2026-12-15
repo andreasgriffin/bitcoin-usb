@@ -148,6 +148,67 @@ def _github_release(releases: list[dict[str, Any]], predicate: Callable[[dict[st
     return max(candidates, key=version)
 
 
+def _markdown_section(body: str, title: str) -> str | None:
+    """Return a Markdown heading's content up to the next peer or parent heading."""
+    heading = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+    fence = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+    section: list[str] = []
+    level: int | None = None
+    open_fence: str | None = None
+    for line in body.splitlines():
+        fence_match = fence.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if open_fence is None:
+                open_fence = marker
+            elif marker[0] == open_fence[0] and len(marker) >= len(open_fence):
+                open_fence = None
+        elif open_fence is None and (match := heading.match(line)):
+            current_level = len(match.group(1))
+            if level is not None and current_level <= level:
+                break
+            if level is None and match.group(2).strip().casefold() == title.casefold():
+                level = current_level
+                continue
+        if level is not None:
+            section.append(line)
+    return "\n".join(section) if level is not None else None
+
+
+def _keystone_has_edition(release: dict[str, Any], edition: str) -> bool:
+    labels = {"multi": "web3", "bitcoin-only": "btc only", "cypherpunk": "cypherpunk"}
+    section = _markdown_section(release.get("body") or "", "Firmware SHA-256 Checksum")
+    if section is None:
+        return False
+    # A release can contain several packages per edition, or repeat the same
+    # edition under different installed-version instructions (e.g. 2.4.2).
+    edition_heading = re.compile(
+        r"(?im)^ {0,3}(?:#{1,6}[ \t]+)?\*\*[ \t]*(Web3|BTC[ -]Only|Cypherpunk)[ \t]*:?[ \t]*\*\*[ \t]*:?"
+    )
+    headings = list(edition_heading.finditer(section))
+    for index, match in enumerate(headings):
+        if match.group(1).lower().replace("-", " ") != labels[edition]:
+            continue
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(section)
+        if re.search(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])", section[match.end() : end]):
+            return True
+    return False
+
+
+def _github_has_firmware_asset(release: dict[str, Any], model: str) -> bool:
+    """Require the correct binary, not its signature, checksum, or another model's image."""
+    tag = release.get("tag_name", "")
+    release_version = tag.removeprefix("v")
+    patterns = {
+        "passport-core": rf"{re.escape(tag)}-passport\.bin",
+        "specter-diy": rf"specter_upgrade_{re.escape(tag)}\.bin",
+        "seedsigner": rf"seedsigner_os\.{re.escape(release_version)}\.[A-Za-z0-9_-]+\.img",
+        "krux": rf"krux-{re.escape(tag)}\.zip",
+        "metrovault": rf"MetroVault-{re.escape(release_version)}-release\.apk",
+    }
+    return any(re.fullmatch(patterns[model], asset.get("name", "")) for asset in release.get("assets", []))
+
+
 def _latest_for_revision(
     model: str,
     edition: str = "multi",
@@ -183,21 +244,14 @@ def _latest_for_revision(
         elif model == "keystone-3":
             if edition not in {"multi", "bitcoin-only", "cypherpunk"}:
                 raise ValueError("Unsupported Keystone firmware edition.")
-            labels = {"multi": "Web3", "bitcoin-only": "BTC Only", "cypherpunk": "Cypherpunk"}
 
             def matches(release: dict[str, Any]) -> bool:
-                # Only trust releases that publish a checksum for the requested edition.
-                body = release.get("body") or ""
-                section = body.split("Firmware SHA-256 Checksum", 1)
-                return len(section) == 2 and bool(
-                    re.search(
-                        r"\*\*\s*"
-                        + re.escape(labels[edition])
-                        + r"\s*:?\s*\*\*\s*:?\s*`{1,3}(?:text\s*)?[0-9a-fA-F]{64}",
-                        section[1],
-                        re.IGNORECASE,
-                    )
-                )
+                return _keystone_has_edition(release, edition)
+        elif model in {"passport-core", "specter-diy", "seedsigner", "krux", "metrovault"}:
+
+            def matches(release: dict[str, Any]) -> bool:
+                return _github_has_firmware_asset(release, model)
+
         else:
 
             def matches(release: dict[str, Any]) -> bool:

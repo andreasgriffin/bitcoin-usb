@@ -36,9 +36,11 @@ Jade requires the exact configuration (`noradio` or `ble`); the Trezor and
 BitBox editions are `multi` and `bitcoin-only`. Keystone 3 additionally supports
 `cypherpunk`, and only releases listing a checksum for the requested edition
 are considered. Keycard Shell's editions are selected from published firmware
-assets. Other GitHub models use their single release stream. GitHub results
-cover the latest 100 releases. When metadata cannot be interpreted, the lookup
-raises an error instead of returning a guessed version.
+assets. Passport Core, Specter DIY, SeedSigner, Krux and MetroVault releases
+must include the corresponding firmware asset. Passport Prime publishes some
+releases outside GitHub, so those releases do not require a GitHub asset. GitHub
+results cover the latest 100 releases. When metadata cannot be interpreted, the
+lookup raises an error instead of returning a guessed version.
 
 The result is vendor-advertised information, not proof that a release is
 applicable to a particular device or can be installed directly. Vendors may

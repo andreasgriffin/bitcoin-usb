@@ -13,8 +13,8 @@ def downloader(payload):
 def test_github_release_skips_prereleases_and_sorts_versions():
     fetch = downloader(
         [
-            {"tag_name": "v1.9.0"},
-            {"tag_name": "v1.10.0"},
+            {"tag_name": "v1.9.0", "assets": [{"name": "seedsigner_os.1.9.0.pi0.img"}]},
+            {"tag_name": "v1.10.0", "assets": [{"name": "seedsigner_os.1.10.0.pi0.img"}]},
             {"tag_name": "v9.0.0", "prerelease": True},
             {"tag_name": "v10.0.0", "draft": True},
             {"tag_name": "v20.0.0-rc1"},
@@ -98,6 +98,82 @@ def test_keystone_filters_for_edition_checksum():
     assert (
         latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").version == "4.0.0"
     )
+
+
+def test_keystone_does_not_treat_source_code_checksums_as_firmware():
+    body = (
+        "## Firmware SHA-256 Checksum\n**Web3:**\n`" + "a" * 64 + "`\n"
+        "## Source Code SHA-256 Checksum\n**BTC Only:**\n`" + "b" * 64 + "`\n"
+    )
+    releases = [{"tag_name": "3.0.8", "body": body}]
+    with pytest.raises(RuntimeError, match="No matching stable"):
+        latest.latest_version(
+            "keystone", "bitcoin-only", revision="keystone-3", downloader=downloader(releases)
+        )
+
+
+def test_keystone_multiple_packages_and_explanations_are_scoped_to_edition():
+    # Mirrors the 3.0.8 layout, including separate packages for old and new firmware.
+    body = (
+        "## Firmware SHA-256 Checksum\n**Web3:**\n"
+        "For firmware version larger than 2.0.0:\n`" + "a" * 64 + "`\n"
+        "For firmware version smaller than 2.0.0:\n`" + "b" * 64 + "`\n"
+        "**BTC Only:**\nNo firmware checksum available.\n"
+        "**Cypherpunk:**\n### Package for older firmware\n```text\n" + "c" * 64 + "\n```\n"
+        "## Source Code SHA-256 Checksum\n**BTC Only:**\n`" + "d" * 64 + "`\n"
+    )
+    release = {"tag_name": "3.0.8", "body": body}
+    assert latest._keystone_has_edition(release, "multi")
+    assert latest._keystone_has_edition(release, "cypherpunk")
+    assert not latest._keystone_has_edition(release, "bitcoin-only")
+
+
+def test_keystone_repeated_edition_labels_for_different_installed_versions():
+    body = (
+        "## Firmware SHA-256 Checksum\nFor firmware >= 2.0.0:\n"
+        "**Web3:**\n`" + "a" * 64 + "`\n**BTC Only:**\n`" + "b" * 64 + "`\n"
+        "For firmware < 2.0.0:\n**Web3:**\n`" + "c" * 64 + "`\n"
+        "**BTC Only:**\n`" + "d" * 64 + "`\n"
+    )
+    assert latest._keystone_has_edition({"body": body}, "bitcoin-only")
+
+
+def test_keystone_headings_end_at_parent_or_equal_heading_and_ignore_code_fences():
+    body = (
+        "### Firmware SHA-256 Checksum\n**Web3:**\n```text\n## not a heading\n"
+        + "a" * 64
+        + "\n```\n## Source Code SHA-256 Checksum\n**BTC Only:**\n`"
+        + "b" * 64
+        + "`"
+    )
+    assert latest._keystone_has_edition({"body": body}, "multi")
+    assert not latest._keystone_has_edition({"body": body}, "bitcoin-only")
+
+
+@pytest.mark.parametrize(
+    ("signer", "available", "wrong"),
+    [
+        ("passport", "v2.3.5-passport.bin", "v2.3.6-founders-passport.bin"),
+        ("specterdiy", "specter_upgrade_v2.3.5.bin", "specter_upgrade_unsigned_v2.3.6.bin"),
+        ("seedsigner", "seedsigner_os.2.3.5.pi0.img", "seedsigner.2.3.6.sha256.txt"),
+        ("krux", "krux-v2.3.5.zip", "krux-v2.3.6.zip.sig"),
+        ("metrovault", "MetroVault-2.3.5-release.apk", "MetroVault-2.3.6-release.apk.sig"),
+    ],
+)
+def test_github_firmware_assets_are_required_for_supported_models(signer, available, wrong):
+    releases = [
+        {"tag_name": "v2.3.7", "assets": []},
+        {"tag_name": "v2.3.6", "assets": [{"name": wrong}]},
+        {"tag_name": "v2.3.5", "assets": [{"name": available}]},
+    ]
+    assert latest.latest_version(signer, downloader=downloader(releases)).version == "2.3.5"
+    with pytest.raises(RuntimeError, match="No matching stable"):
+        latest.latest_version(signer, downloader=downloader(releases[:2]))
+
+
+def test_passport_prime_does_not_require_github_assets():
+    releases = [{"tag_name": "1.3.1", "assets": []}]
+    assert latest.latest_version("passport_prime", downloader=downloader(releases)).version == "1.3.1"
 
 
 def test_keycard_selects_edition_assets():
