@@ -4,6 +4,7 @@ import bdkpython as bdk
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.spinning_button import SpinningButton
 from bitcoin_safe_lib.proxy_info import ProxyInfo
+from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -39,8 +40,9 @@ from bitcoin_usb.usb_gui import USBGui
 class FirmwareModelDialog(QDialog):
     """Select a signer, hardware revision, and firmware edition."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, proxy_info: ProxyInfo | None = None) -> None:
         super().__init__(parent)
+        self.proxy_info = proxy_info
         self.setWindowTitle(self.tr("Latest firmware"))
         self.vendor_combo = QComboBox(self)
         self.model_combo = QComboBox(self)
@@ -53,15 +55,18 @@ class FirmwareModelDialog(QDialog):
         form.addRow(self.tr("Model:"), self.model_combo)
         form.addRow(self.tr("Hardware revision:"), self.revision_combo)
         form.addRow(self.tr("Edition or configuration:"), self.edition_combo)
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        confirm_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
-        assert confirm_button is not None
-        self.confirm_button = confirm_button
-        self.buttons.accepted.connect(self.accept)
+        self.result_label = QLabel(self)
+        self.result_label.setWordWrap(True)
+        self.result_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        form.addRow(self.result_label)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        self.check_button = QPushButton(self.tr("Check latest firmware"), self)
+        self.buttons.addButton(self.check_button, QDialogButtonBox.ButtonRole.ActionRole)
+        self.check_button.clicked.connect(self.check_latest)
         self.buttons.rejected.connect(self.reject)
         form.addRow(self.buttons)
+        self.edition_combo.currentIndexChanged.connect(self.result_label.clear)
         self.vendor_combo.currentTextChanged.connect(self.update_models)
         self.model_combo.currentIndexChanged.connect(self.update_revisions)
         self.revision_combo.currentIndexChanged.connect(self.update_editions)
@@ -105,10 +110,33 @@ class FirmwareModelDialog(QDialog):
         else:
             self.edition_combo.addItem(self.tr("Not applicable"), "multi")
         self.edition_combo.setEnabled(bool(editions))
-        self.confirm_button.setEnabled(bool(revision))
+        self.check_button.setEnabled(bool(revision))
+        self.result_label.clear()
 
     def selected_edition(self) -> str:
         return self.edition_combo.currentData() or self.edition_combo.currentText()
+
+    def check_latest(self) -> None:
+        self.check_button.setEnabled(False)
+        self.result_label.setText(self.tr("Checking latest firmware…"))
+        QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        try:
+            result = latest_version(
+                self.model_combo.currentData(),
+                self.selected_edition(),
+                proxy_info=self.proxy_info,
+                downloader=_download_with_events,
+                revision=self.revision_combo.currentData(),
+            )
+            self.result_label.setText(
+                self.tr("Latest available firmware: {version}\nSource: {source}").format(
+                    version=result.version, source=result.source_url
+                )
+            )
+        except Exception as exc:
+            self.result_label.setText(self.tr("Could not check firmware: {error}").format(error=exc))
+        finally:
+            self.check_button.setEnabled(bool(self.revision_combo.currentData()))
 
 
 class ToolGui(QMainWindow):
@@ -324,31 +352,7 @@ class ToolGui(QMainWindow):
             )
 
     def show_latest_firmware(self) -> None:
-        dialog = FirmwareModelDialog(self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        model = dialog.model_combo.currentData()
-        revision = dialog.revision_combo.currentData()
-        edition = dialog.selected_edition()
-        try:
-            result = latest_version(
-                model,
-                edition,
-                proxy_info=self.usb.proxy_info,
-                downloader=_download_with_events,
-                revision=revision,
-            )
-            QMessageBox.information(
-                self,
-                self.tr("Latest firmware"),
-                self.tr("Device: {model}\nLatest available firmware: {version}\nSource: {source}").format(
-                    model=dialog.model_combo.currentText(),
-                    version=result.version,
-                    source=result.source_url,
-                ),
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, self.tr("Latest firmware"), str(exc))
+        FirmwareModelDialog(self, self.usb.proxy_info).exec()
 
     def set_network(self):
         self.usb.set_network(self.combo_network.currentData())

@@ -126,35 +126,36 @@ def test_unknown_model_and_invalid_edition_fail():
         latest.latest_version("trezor_safe_5", "unknown")
 
 
-def test_gui_latest_lookup_handles_selection_and_cancellation():
+def test_gui_displays_latest_result_and_errors_in_dialog():
     import os
-    import bdkpython as bdk
     from PyQt6.QtCore import QCoreApplication
-    from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
-    from bitcoin_usb.tool_gui import FirmwareModelDialog, ToolGui
+    from PyQt6.QtWidgets import QApplication
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
 
     app: QCoreApplication | None = QCoreApplication.instance()
     if app is None:
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             app = QApplication([])
-    window = ToolGui(bdk.Network.REGTEST, Mock())
-    with (
-        patch.object(
-            FirmwareModelDialog,
-            "exec",
-            side_effect=[QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected],
-        ),
-        patch(
-            "bitcoin_usb.tool_gui.latest_version",
-            return_value=latest.LatestFirmware("1.2.3", "https://example.com"),
-        ) as lookup,
-        patch.object(QMessageBox, "information") as information,
-    ):
-        window.show_latest_firmware()
-        assert "1.2.3" in information.call_args.args[2]
-        window.show_latest_firmware()
-        lookup.assert_called_once()
-    window.close()
+    dialog = FirmwareModelDialog()
+    dialog.vendor_combo.setCurrentText("Blockstream")
+    dialog.model_combo.setCurrentIndex(dialog.model_combo.findData("jade"))
+    dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("jade-1.1"))
+    dialog.edition_combo.setCurrentText("ble")
+    with patch(
+        "bitcoin_usb.tool_gui.latest_version",
+        side_effect=[latest.LatestFirmware("1.2.3", "https://example.com"), RuntimeError("Network error")],
+    ) as lookup:
+        dialog.check_button.click()
+        assert "1.2.3" in dialog.result_label.text()
+        assert "https://example.com" in dialog.result_label.text()
+        assert lookup.call_args.args == ("jade", "ble")
+        assert lookup.call_args.kwargs["revision"] == "jade-1.1"
+        dialog.edition_combo.setCurrentText("noradio")
+        assert not dialog.result_label.text()
+        dialog.check_button.click()
+        assert "Network error" in dialog.result_label.text()
+        assert dialog.check_button.isEnabled()
+    dialog.close()
     assert app is QApplication.instance()
 
 
@@ -171,9 +172,9 @@ def test_firmware_dialog_updates_choices():
     dialog = FirmwareModelDialog()
     dialog.vendor_combo.setCurrentText("Blockstream")
     dialog.model_combo.setCurrentIndex(dialog.model_combo.findData("jade"))
-    assert not dialog.confirm_button.isEnabled()
+    assert not dialog.check_button.isEnabled()
     dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("jade-1.1"))
-    assert dialog.confirm_button.isEnabled()
+    assert dialog.check_button.isEnabled()
     assert [dialog.edition_combo.itemText(i) for i in range(dialog.edition_combo.count())] == [
         "noradio",
         "ble",
@@ -184,7 +185,7 @@ def test_firmware_dialog_updates_choices():
     assert not dialog.model_combo.isEnabled()
     assert not dialog.revision_combo.isEnabled()
     assert dialog.revision_combo.currentData() == "keystone-3"
-    assert dialog.confirm_button.isEnabled()
+    assert dialog.check_button.isEnabled()
     assert [dialog.edition_combo.itemText(i) for i in range(dialog.edition_combo.count())] == [
         "multi",
         "bitcoin-only",
