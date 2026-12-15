@@ -25,6 +25,7 @@ from .core import (
     verify_sha256,
     version,
 )
+from .version import jade_info
 
 HOST = "jadefw.blockstream.com"
 BOARDS = {"JADE": "jade", "JADE_V1.1": "jade1.1", "JADE_V2": "jade2.0", "JADE_V2C": "jade2.0c"}
@@ -68,8 +69,7 @@ def prepare(
     paths = ensure_single_firmware_device(_ports(), "potential Jade")
     if one(paths, "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
-    with JadeAPI.create_serial(device=path, timeout=15) as jade:
-        info = jade.get_version_info()
+    info = jade_info(path)
     board, config, current, mac = identity = _identity(info)
     root = f"https://{HOST}/bin/{BOARDS[board]}"
     progress("Downloading official Jade release metadata", None)
@@ -133,8 +133,7 @@ def prepare(
             if not paths:
                 return None
             try:
-                with JadeAPI.create_serial(device=paths[0], timeout=3) as jade:
-                    info = jade.get_version_info()
+                info = jade_info(paths[0], timeout=3)
             except Exception:
                 return None
             result = _identity(info)

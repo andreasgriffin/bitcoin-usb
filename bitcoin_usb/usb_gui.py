@@ -27,7 +27,9 @@ from serial.tools import list_ports
 
 from bitcoin_usb.address_types import AddressType
 from bitcoin_usb.dialogs import AutoScanMode, DeviceDialog, get_message_box
+from bitcoin_usb.firmware.core import exclusive
 from bitcoin_usb.firmware.dialog import show_firmware_dialog
+from bitcoin_usb.firmware.version import installed_version
 from bitcoin_usb.jade_ble_client import discover_jade_ble_devices, scan_ble_devices
 from bitcoin_usb.trezor_thp import enumerate_trezor_thp_devices, is_trezor_modern_device
 
@@ -427,6 +429,25 @@ class USBGui(QObject):
         finally:
             self.signal_end_hwi_blocker.emit()
         return None
+
+    def get_firmware_version(self) -> str | None:
+        """Select a USB wallet and read its installed firmware version."""
+        try:
+            selected_device = self.get_device(usb_only=True)
+            if selected_device is None:
+                return None
+            task = partial(
+                exclusive,
+                partial(installed_version, str(selected_device["type"]), str(selected_device["path"])),
+            )
+            if self._should_run_in_worker(selected_device):
+                return run_device_task(self.loop_in_thread, task)
+            return task()
+        except Exception as exc:
+            self.show_error_message(str(exc))
+            return None
+        finally:
+            self.signal_end_hwi_blocker.emit()
 
     def update_firmware(self, parent: QWidget | None = None) -> bool:
         """Select the USB device and run the explicit firmware update dialog."""
