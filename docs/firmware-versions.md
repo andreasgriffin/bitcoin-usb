@@ -24,7 +24,8 @@ print(release.version, release.source_url)
 `SignerModels` provides stable signer IDs, brand names, display names and the
 available firmware revisions. The signer IDs are shared with Bitcoin Safe and
 are distinct from vendor release-stream revision IDs. Keystone is a broad
-signer category: select Keystone 3 explicitly only if that is your device.
+signer category; Keystone 3 is the only supported firmware revision, so verify
+that it matches your device.
 
 Supported sources are Trezor's release metadata (including both Safe 3 hardware
 revisions), Blockstream's board/configuration-specific Jade index, BitBox's

@@ -181,8 +181,10 @@ def test_firmware_dialog_updates_choices():
     dialog.edition_combo.setCurrentText("ble")
     assert dialog.selected_edition() == "ble"
     dialog.vendor_combo.setCurrentText("Keystone")
-    assert not dialog.confirm_button.isEnabled()
-    dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("keystone-3"))
+    assert not dialog.model_combo.isEnabled()
+    assert not dialog.revision_combo.isEnabled()
+    assert dialog.revision_combo.currentData() == "keystone-3"
+    assert dialog.confirm_button.isEnabled()
     assert [dialog.edition_combo.itemText(i) for i in range(dialog.edition_combo.count())] == [
         "multi",
         "bitcoin-only",

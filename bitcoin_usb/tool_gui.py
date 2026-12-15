@@ -47,6 +47,7 @@ class FirmwareModelDialog(QDialog):
         self.revision_combo = QComboBox(self)
         self.edition_combo = QComboBox(self)
         self.vendor_combo.addItems(SignerModels.brands())
+        self.vendor_combo.setEnabled(self.vendor_combo.count() > 1)
         form = QFormLayout(self)
         form.addRow(self.tr("Vendor:"), self.vendor_combo)
         form.addRow(self.tr("Model:"), self.model_combo)
@@ -73,6 +74,7 @@ class FirmwareModelDialog(QDialog):
             if model.brand_name == brand and model.revisions:
                 self.model_combo.addItem(model.display_name, model.id)
         self.model_combo.blockSignals(False)
+        self.model_combo.setEnabled(self.model_combo.count() > 1)
         self.update_revisions()
 
     def update_revisions(self) -> None:
@@ -80,11 +82,11 @@ class FirmwareModelDialog(QDialog):
         self.revision_combo.clear()
         model: SignerModel | None = SignerModels.from_id(self.model_combo.currentData())
         if model:
-            if len(model.revisions) > 1 or model.require_revision:
+            if len(model.revisions) > 1:
                 self.revision_combo.addItem(self.tr("Select a revision"), None)
             for revision in model.revisions:
                 self.revision_combo.addItem(revision.name, revision.id)
-            self.revision_combo.setEnabled(len(model.revisions) > 1 or model.require_revision)
+            self.revision_combo.setEnabled(len(model.revisions) > 1)
         self.revision_combo.blockSignals(False)
         self.update_editions()
 
