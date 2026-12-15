@@ -25,7 +25,7 @@ from .core import (
     verify_sha256,
     version,
 )
-from .device_info import jade_info
+from .version import jade_info
 
 HOST = "jadefw.blockstream.com"
 BOARDS = {"JADE": "jade", "JADE_V1.1": "jade1.1", "JADE_V2": "jade2.0", "JADE_V2C": "jade2.0c"}

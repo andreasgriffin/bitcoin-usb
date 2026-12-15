@@ -30,7 +30,7 @@ from .core import (
     verify_sha256,
     version,
 )
-from .device_info import bitbox_version as _version
+from .version import bitbox_version as _version
 
 RELEASE_REPOSITORY = "BitBoxSwiss/bitbox02-firmware"
 RELEASES_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases?per_page=100"

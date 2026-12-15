@@ -25,8 +25,8 @@ from .core import (
     require_upgrade,
     version,
 )
-from .device_info import trezor_client as _client
-from .device_info import trezor_installed_version
+from .version import trezor_client as _client
+from .version import trezor_installed_version
 
 logger = logging.getLogger(__name__)
 
