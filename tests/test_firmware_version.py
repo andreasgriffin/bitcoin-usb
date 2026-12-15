@@ -1,3 +1,4 @@
+import os
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -66,7 +67,9 @@ def test_other_wallet_versions_close_connections() -> None:
 def test_version_button_shows_result_and_cancellation() -> None:
     app: QCoreApplication | None = QCoreApplication.instance()
     if app is None:
-        app = QApplication([])
+        platform = os.environ.get("QT_QPA_PLATFORM", "offscreen")
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": platform}):
+            app = QApplication([])
     window = ToolGui(bdk.Network.REGTEST, Mock())
     with (
         patch.object(USBGui, "get_firmware_version", side_effect=["1.2.3", None]),
