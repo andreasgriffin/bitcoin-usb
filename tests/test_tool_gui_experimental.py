@@ -1,3 +1,4 @@
+import os
 from unittest.mock import Mock, patch
 
 import bdkpython as bdk
@@ -11,7 +12,9 @@ from bitcoin_usb.usb_gui import USBGui
 def test_firmware_controls_require_experimental_opt_in() -> None:
     app: QCoreApplication | None = QCoreApplication.instance()
     if app is None:
-        app = QApplication([])
+        platform = os.environ.get("QT_QPA_PLATFORM", "offscreen")
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": platform}):
+            app = QApplication([])
     window = ToolGui(bdk.Network.REGTEST, Mock())
     checkbox = window.findChild(QCheckBox)
     assert checkbox is not None
