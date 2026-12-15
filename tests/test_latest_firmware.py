@@ -15,8 +15,8 @@ def test_github_release_skips_prereleases_and_sorts_versions():
         [
             {"tag_name": "v1.9.0", "assets": [{"name": "seedsigner_os.1.9.0.pi0.img"}]},
             {"tag_name": "v1.10.0", "assets": [{"name": "seedsigner_os.1.10.0.pi0.img"}]},
-            {"tag_name": "v9.0.0", "prerelease": True},
-            {"tag_name": "v10.0.0", "draft": True},
+            {"tag_name": "v9.0.0", "prerelease": True, "assets": [{"name": "seedsigner_os.9.0.0.pi0.img"}]},
+            {"tag_name": "v10.0.0", "draft": True, "assets": [{"name": "seedsigner_os.10.0.0.pi0.img"}]},
             {"tag_name": "v20.0.0-rc1"},
         ]
     )
@@ -59,7 +59,7 @@ def test_jade_uses_matching_board_and_configuration():
     )
     assert latest.latest_version("jade_plus", "noradio", downloader=fetch).version == "1.0.10"
     assert "/jade2.0/" in fetch.call_args.args[0]
-    with pytest.raises(ValueError, match="configuration"):
+    with pytest.raises(ValueError, match="edition"):
         latest.latest_version("jade_plus", downloader=fetch)
 
 
@@ -185,6 +185,36 @@ def test_keycard_selects_edition_assets():
     )
     assert latest.latest_version("keycard_shell", "bitcoin-only", downloader=fetch).version == "1.2.0"
     assert latest.latest_version("keycard_shell", "multi", downloader=fetch).version == "1.3.0"
+
+
+@pytest.mark.parametrize("edition,suffix", [("multi", ".bin"), ("bitcoin-only", "-btc-only.bin")])
+def test_keycard_ignores_assets_from_a_different_release_version(edition, suffix):
+    releases = [
+        {"tag_name": "v1.6.0", "assets": [{"name": "shellos-20261112-1.5.3" + suffix}]},
+        {"tag_name": "v1.5.3", "assets": [{"name": "shellos-20261112-1.5.3" + suffix}]},
+    ]
+    assert latest.latest_version("keycard_shell", edition, downloader=downloader(releases)).version == "1.5.3"
+
+
+@pytest.mark.parametrize(
+    ("model", "edition", "revision"),
+    [
+        ("keycard_shell", "invalid", None),
+        ("keystone", "invalid", "keystone-3"),
+        ("seedsigner", "invalid", None),
+        ("passport_prime", "bitcoin-only", None),
+        ("coldcard", "bitcoin-only", None),
+        ("trezor_safe_5", "invalid", None),
+        ("jade_plus", "multi", None),
+        ("bitbox02", "invalid", None),
+        ("ledger", "invalid", None),
+    ],
+)
+def test_invalid_edition_is_rejected_before_downloading(model, edition, revision):
+    fetch = Mock(side_effect=RuntimeError("network should not be used"))
+    with pytest.raises(ValueError, match="edition"):
+        latest.latest_version(model, edition, downloader=fetch, revision=revision)
+    fetch.assert_not_called()
 
 
 def test_coldcard_excludes_edge_releases():

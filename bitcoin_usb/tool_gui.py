@@ -29,9 +29,7 @@ from PyQt6.QtWidgets import (
 
 from bitcoin_usb.firmware.dialog import _download_with_events, supported_devices_text
 from bitcoin_usb.firmware.latest import (
-    BITBOX_MODELS,
-    JADE_BOARDS,
-    TREZOR_MODELS,
+    EDITION_OPTIONS,
     LedgerFirmwareCheckRequired,
     latest_version,
 )
@@ -102,13 +100,7 @@ class FirmwareModelDialog(QDialog):
 
     def update_editions(self) -> None:
         revision = self.revision_combo.currentData()
-        editions: tuple[str, ...] = ()
-        if revision in TREZOR_MODELS or revision in BITBOX_MODELS or revision == "keycard-shell":
-            editions = ("multi", "bitcoin-only")
-        elif revision == "keystone-3":
-            editions = ("multi", "bitcoin-only", "cypherpunk")
-        elif revision in JADE_BOARDS:
-            editions = ("noradio", "ble")
+        editions = EDITION_OPTIONS.get(revision, ())
         self.edition_combo.clear()
         if editions:
             self.edition_combo.addItems(list(editions))

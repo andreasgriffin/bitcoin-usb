@@ -57,6 +57,13 @@ TREZOR_MODELS = {
 }
 JADE_BOARDS = {"jade": "jade", "jade-1.1": "jade1.1", "jade-plus": "jade2.0", "jade-2.0c": "jade2.0c"}
 BITBOX_MODELS = {"bitbox02": "bitbox02", "bitbox02-nova": "bitbox02nova"}
+EDITION_OPTIONS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(TREZOR_MODELS, ("multi", "bitcoin-only")),
+    **dict.fromkeys(BITBOX_MODELS, ("multi", "bitcoin-only")),
+    **dict.fromkeys(JADE_BOARDS, ("noradio", "ble")),
+    "keycard-shell": ("multi", "bitcoin-only"),
+    "keystone-3": ("multi", "bitcoin-only", "cypherpunk"),
+}
 MANUAL_MODELS = ("ledger-nano-s", "ledger-nano-s-plus", "ledger-nano-x", "ledger-flex")
 SUPPORTED_MODELS = (
     tuple(GITHUB_MODELS)
@@ -233,6 +240,8 @@ def _latest_for_revision(
     configuration (e.g. 'noradio' or 'ble'); Keycard Shell: 'multi' or
     'bitcoin-only'. Other devices use the default edition.
     """
+    if edition not in EDITION_OPTIONS.get(model, ("multi",)):
+        raise ValueError(f"Unsupported firmware edition '{edition}' for {model}.")
     if model in MANUAL_MODELS:
         raise LedgerFirmwareCheckRequired()
     fetch = downloader or download
@@ -241,18 +250,15 @@ def _latest_for_revision(
         url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
         releases = json.loads(fetch(url, "api.github.com", proxy_info=proxy_info))
         if model == "keycard-shell":
-            if edition not in {"multi", "bitcoin-only"}:
-                raise ValueError("Unsupported Keycard Shell edition.")
             suffix = "-btc-only.bin" if edition == "bitcoin-only" else ".bin"
 
             def matches(release: dict[str, Any]) -> bool:
+                release_version = release.get("tag_name", "").removeprefix("v")
+                pattern = r"shellos-\d+-" + re.escape(release_version) + re.escape(suffix)
                 return any(
-                    re.fullmatch(r"shellos-\d+-\d+\.\d+\.\d+" + re.escape(suffix), asset.get("name", ""))
-                    for asset in release.get("assets", [])
+                    re.fullmatch(pattern, asset.get("name", "")) for asset in release.get("assets", [])
                 )
         elif model == "keystone-3":
-            if edition not in {"multi", "bitcoin-only", "cypherpunk"}:
-                raise ValueError("Unsupported Keystone firmware edition.")
 
             def matches(release: dict[str, Any]) -> bool:
                 return _keystone_has_edition(release, edition)
@@ -268,20 +274,14 @@ def _latest_for_revision(
 
         return LatestFirmware(_github_release(releases, matches), f"https://github.com/{repo}/releases")
     if model in TREZOR_MODELS:
-        if edition not in {"multi", "bitcoin-only"}:
-            raise ValueError("Unsupported Trezor firmware edition.")
         url = f"https://data.trezor.io/firmware/{TREZOR_MODELS[model]}/releases.json"
         releases = json.loads(fetch(url, "data.trezor.io", proxy_info=proxy_info))
         return LatestFirmware(trezor_release(releases, edition == "bitcoin-only")[1], url)
     if model in JADE_BOARDS:
-        if edition == "multi":
-            raise ValueError("Jade requires its exact firmware configuration, such as 'noradio' or 'ble'.")
         url = f"https://jadefw.blockstream.com/bin/{JADE_BOARDS[model]}/index.json"
         index = json.loads(fetch(url, "jadefw.blockstream.com", proxy_info=proxy_info))
         return LatestFirmware(jade_release(index, edition)["version"], url)
     if model in BITBOX_MODELS:
-        if edition not in {"multi", "bitcoin-only"}:
-            raise ValueError("Unsupported BitBox firmware edition.")
         url = "https://api.github.com/repos/BitBoxSwiss/bitbox02-firmware/releases?per_page=100"
         releases = json.loads(fetch(url, "api.github.com", proxy_info=proxy_info))
         target, _, _ = bitbox_release(
