@@ -27,9 +27,6 @@ def _model(id: str, brand: str, name: str, revision: str) -> SignerModel:
 
 
 class SignerModels:
-    coldcard = _model("coldcard", "Coinkite", "Coldcard-Mk4", "coldcard-mk4-mk5")
-    coldcard_mk5 = _model("coldcard_mk5", "Coinkite", "Coldcard-Mk5", "coldcard-mk4-mk5")
-    q = _model("q", "Coinkite", "Q", "coldcard-q")
     bitbox02 = _model("bitbox02", "Shift Crypto", "BitBox02", "bitbox02")
     bitbox02_nova = _model("bitbox02_nova", "Shift Crypto", "BitBox02 Nova", "bitbox02-nova")
     jade = SignerModel(
@@ -70,6 +67,9 @@ class SignerModels:
     seedsigner = _model("seedsigner", "SeedSigner", "SeedSigner", "seedsigner")
     krux_diy = _model("krux", "Krux", "Krux DIY", "krux")
     keycard_shell = _model("keycard_shell", "Keycard", "Shell", "keycard-shell")
+    coldcard = _model("coldcard", "Coinkite", "Coldcard-Mk4", "coldcard-mk4-mk5")
+    coldcard_mk5 = _model("coldcard_mk5", "Coinkite", "Coldcard-Mk5", "coldcard-mk4-mk5")
+    q = _model("q", "Coinkite", "Q", "coldcard-q")
 
     @classmethod
     def as_list(cls) -> list[SignerModel]:

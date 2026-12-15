@@ -1,4 +1,6 @@
+import html
 import platform
+import re
 
 import bdkpython as bdk
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
@@ -37,6 +39,19 @@ from bitcoin_usb.signer_models import SignerModel, SignerModels
 from bitcoin_usb.usb_gui import USBGui
 
 
+def _linkify(text: str) -> str:
+    """Render HTTPS sources as links while escaping all other text."""
+    parts: list[str] = []
+    start = 0
+    for match in re.finditer(r'https://[^\s<>"]+', text):
+        parts.append(html.escape(text[start : match.start()]))
+        url = html.escape(match.group(), quote=True)
+        parts.append(f'<a href="{url}">{url}</a>')
+        start = match.end()
+    parts.append(html.escape(text[start:]))
+    return "".join(parts).replace("\n", "<br>")
+
+
 class FirmwareModelDialog(QDialog):
     """Select a signer, hardware revision, and firmware edition."""
 
@@ -57,8 +72,11 @@ class FirmwareModelDialog(QDialog):
         form.addRow(self.tr("Edition or configuration:"), self.edition_combo)
         self.result_label = QLabel(self)
         self.result_label.setWordWrap(True)
-        self.result_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.result_label.setTextFormat(Qt.TextFormat.RichText)
+        self.result_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self.result_label.setOpenExternalLinks(True)
         form.addRow(self.result_label)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.check_button = QPushButton(self.tr("Check latest firmware"), self)
@@ -129,12 +147,16 @@ class FirmwareModelDialog(QDialog):
                 revision=self.revision_combo.currentData(),
             )
             self.result_label.setText(
-                self.tr("Latest available firmware: {version}\nSource: {source}").format(
-                    version=result.version, source=result.source_url
+                _linkify(
+                    self.tr("Latest available firmware: {version}\nSource: {source}").format(
+                        version=result.version, source=result.source_url
+                    )
                 )
             )
         except Exception as exc:
-            self.result_label.setText(self.tr("Could not check firmware: {error}").format(error=exc))
+            self.result_label.setText(
+                _linkify(self.tr("Could not check firmware: {error}").format(error=exc))
+            )
         finally:
             self.check_button.setEnabled(bool(self.revision_combo.currentData()))
 

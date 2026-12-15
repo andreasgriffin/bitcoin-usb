@@ -147,7 +147,8 @@ def test_gui_displays_latest_result_and_errors_in_dialog():
     ) as lookup:
         dialog.check_button.click()
         assert "1.2.3" in dialog.result_label.text()
-        assert "https://example.com" in dialog.result_label.text()
+        assert '<a href="https://example.com">https://example.com</a>' in dialog.result_label.text()
+        assert dialog.result_label.openExternalLinks()
         assert lookup.call_args.args == ("jade", "ble")
         assert lookup.call_args.kwargs["revision"] == "jade-1.1"
         dialog.edition_combo.setCurrentText("noradio")
@@ -205,3 +206,13 @@ def test_shared_ids_require_matching_revision():
         latest.latest_version("keystone")
     with pytest.raises(ValueError, match="does not match"):
         latest.latest_version("trezor_safe_3", revision="jade")
+
+
+def test_vendor_order_and_escaped_result_links():
+    from bitcoin_usb.signer_models import SignerModels
+    from bitcoin_usb.tool_gui import _linkify
+
+    assert SignerModels.brands()[-1] == "Coinkite"
+    assert _linkify("<error> https://example.com/?a=1&b=2") == (
+        '&lt;error&gt; <a href="https://example.com/?a=1&amp;b=2">https://example.com/?a=1&amp;b=2</a>'
+    )
