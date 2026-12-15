@@ -25,6 +25,7 @@ from .core import (
     require_upgrade,
     version,
 )
+from .latest import trezor_release
 from .version import trezor_client as _client
 from .version import trezor_installed_version
 
@@ -50,17 +51,7 @@ def _snapshot(client):
 
 
 def _select_release(releases, boot_version, current, bitcoin_only):
-    key = "url_bitcoinonly" if bitcoin_only else "url"
-    candidates = [r for r in releases if key in r and len(r.get("version", [])) == 3]
-    if not candidates:
-        raise RuntimeError("No compatible official firmware release found.")
-
-    def release_version(entry):
-        return tuple(entry["version"])
-
-    release = max(candidates, key=release_version)
-    target = ".".join(map(str, release["version"]))
-    version(target)
+    release, target = trezor_release(releases, bitcoin_only)
     if current != "not installed":
         require_upgrade(current, target)
     if boot_version is not None and tuple(release.get("min_bootloader_version", [])) > boot_version:

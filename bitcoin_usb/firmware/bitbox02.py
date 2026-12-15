@@ -30,6 +30,7 @@ from .core import (
     verify_sha256,
     version,
 )
+from .latest import bitbox_release
 from .version import bitbox_version as _version
 
 RELEASE_REPOSITORY = "BitBoxSwiss/bitbox02-firmware"
@@ -45,27 +46,7 @@ class FirmwareNoiseConfig(DialogNoiseConfig):
 
 
 def _select_release(releases, edition: str, product: str = "bitbox02") -> tuple[str, str, str]:
-    candidates = []
-    for release in releases:
-        if release.get("draft") or release.get("prerelease"):
-            continue
-        tag = release.get("tag_name", "")
-        match = re.fullmatch(r"firmware/v([0-9]+\.[0-9]+\.[0-9]+)", tag)
-        if not match:
-            continue
-        target = match.group(1)
-        name = f"firmware-{product}-{edition}.v{target}.signed.bin"
-        url = f"https://github.com/{RELEASE_REPOSITORY}/releases/download/{tag}/{name}"
-        for asset in release.get("assets", []):
-            if asset.get("name") == name:
-                candidates.append((version(target), target, url, asset.get("digest")))
-    if not candidates:
-        raise RuntimeError("No official stable BitBox02 firmware release found for this edition.")
-
-    def release_version(candidate):
-        return candidate[0]
-
-    _, target, url, digest = max(candidates, key=release_version)
+    target, url, digest = bitbox_release(releases, edition, product)
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
         raise ValueError("Latest BitBox02 release has no valid SHA-256 asset digest.")
     return target, url, digest.removeprefix("sha256:")

@@ -1,13 +1,18 @@
+import html
 import platform
 
 import bdkpython as bdk
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.spinning_button import SpinningButton
 from bitcoin_safe_lib.proxy_info import ProxyInfo
+from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -22,8 +27,124 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from bitcoin_usb.firmware.dialog import supported_devices_text
+from bitcoin_usb.firmware.dialog import _download_with_events, supported_devices_text
+from bitcoin_usb.firmware.latest import (
+    EDITION_OPTIONS,
+    LedgerFirmwareCheckRequired,
+    latest_version,
+)
+from bitcoin_usb.signer_models import SignerModel, SignerModels
 from bitcoin_usb.usb_gui import USBGui
+
+
+class FirmwareModelDialog(QDialog):
+    """Select a signer, hardware revision, and firmware edition."""
+
+    def __init__(self, parent: QWidget | None = None, proxy_info: ProxyInfo | None = None) -> None:
+        super().__init__(parent)
+        self.proxy_info = proxy_info
+        self.setWindowTitle(self.tr("Latest firmware"))
+        self.vendor_combo = QComboBox(self)
+        self.model_combo = QComboBox(self)
+        self.revision_combo = QComboBox(self)
+        self.edition_combo = QComboBox(self)
+        self.vendor_combo.addItems(SignerModels.brands())
+        self.vendor_combo.setEnabled(self.vendor_combo.count() > 1)
+        form = QFormLayout(self)
+        form.addRow(self.tr("Vendor:"), self.vendor_combo)
+        form.addRow(self.tr("Model:"), self.model_combo)
+        form.addRow(self.tr("Hardware revision:"), self.revision_combo)
+        form.addRow(self.tr("Edition or configuration:"), self.edition_combo)
+        self.result_label = QLabel(self)
+        self.result_label.setWordWrap(True)
+        self.result_label.setTextFormat(Qt.TextFormat.RichText)
+        self.result_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self.result_label.setOpenExternalLinks(True)
+        form.addRow(self.result_label)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        self.check_button = QPushButton(self.tr("Check latest firmware"), self)
+        self.buttons.addButton(self.check_button, QDialogButtonBox.ButtonRole.ActionRole)
+        self.check_button.clicked.connect(self.check_latest)
+        self.buttons.rejected.connect(self.reject)
+        form.addRow(self.buttons)
+        self.edition_combo.currentIndexChanged.connect(self.result_label.clear)
+        self.vendor_combo.currentTextChanged.connect(self.update_models)
+        self.model_combo.currentIndexChanged.connect(self.update_revisions)
+        self.revision_combo.currentIndexChanged.connect(self.update_editions)
+        self.update_models(self.vendor_combo.currentText())
+
+    def update_models(self, brand: str) -> None:
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        for model in SignerModels.as_list():
+            if model.brand_name == brand and model.revisions:
+                self.model_combo.addItem(model.display_name, model.id)
+        self.model_combo.blockSignals(False)
+        self.model_combo.setEnabled(self.model_combo.count() > 1)
+        self.update_revisions()
+
+    def update_revisions(self) -> None:
+        self.revision_combo.blockSignals(True)
+        self.revision_combo.clear()
+        model: SignerModel | None = SignerModels.from_id(self.model_combo.currentData())
+        if model:
+            if len(model.revisions) > 1:
+                self.revision_combo.addItem(self.tr("Select a revision"), None)
+            for revision in model.revisions:
+                self.revision_combo.addItem(revision.name, revision.id)
+            self.revision_combo.setEnabled(len(model.revisions) > 1)
+        self.revision_combo.blockSignals(False)
+        self.update_editions()
+
+    def update_editions(self) -> None:
+        revision = self.revision_combo.currentData()
+        editions = EDITION_OPTIONS.get(revision, ())
+        self.edition_combo.clear()
+        if editions:
+            self.edition_combo.addItems(list(editions))
+        else:
+            self.edition_combo.addItem(self.tr("Not applicable"), "multi")
+        self.edition_combo.setEnabled(bool(editions))
+        self.check_button.setEnabled(bool(revision))
+        self.result_label.clear()
+
+    def selected_edition(self) -> str:
+        return self.edition_combo.currentData() or self.edition_combo.currentText()
+
+    def show_result(self, message: str, source_url: str | None = None) -> None:
+        text = html.escape(message).replace("\n", "<br>")
+        if source_url:
+            url = html.escape(source_url, quote=True)
+            text += f'<br>{html.escape(self.tr("Source:"))} <a href="{url}">{url}</a>'
+        self.result_label.setText(text)
+
+    def check_latest(self) -> None:
+        self.check_button.setEnabled(False)
+        self.result_label.setText(self.tr("Checking latest firmware…"))
+        QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        try:
+            result = latest_version(
+                self.model_combo.currentData(),
+                self.selected_edition(),
+                proxy_info=self.proxy_info,
+                downloader=_download_with_events,
+                revision=self.revision_combo.currentData(),
+            )
+            self.show_result(
+                self.tr("Latest available firmware: {version}").format(version=result.version),
+                result.source_url,
+            )
+        except LedgerFirmwareCheckRequired as exc:
+            self.show_result(
+                self.tr("Ledger firmware versions must be checked in Ledger Wallet or its release notes."),
+                exc.source_url,
+            )
+        except Exception as exc:
+            self.show_result(self.tr("Could not check firmware: {error}").format(error=exc))
+        finally:
+            self.check_button.setEnabled(bool(self.revision_combo.currentData()))
 
 
 class ToolGui(QMainWindow):
@@ -148,13 +269,18 @@ class ToolGui(QMainWindow):
         )
         version_description.setWordWrap(True)
         version_layout.addWidget(version_description)
+        version_buttons = QHBoxLayout()
         self.firmware_version_button = SpinningButton(
             text=self.tr("Show firmware version"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
             parent=version_group,
         )
         self.firmware_version_button.clicked.connect(self.show_firmware_version)
-        version_layout.addWidget(self.firmware_version_button)
+        version_buttons.addWidget(self.firmware_version_button)
+        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), version_group)
+        self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
+        version_buttons.addWidget(self.latest_firmware_button)
+        version_layout.addLayout(version_buttons)
         device_layout.addWidget(version_group)
 
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
@@ -232,6 +358,9 @@ class ToolGui(QMainWindow):
                 self.tr("Firmware version"),
                 self.tr("Installed firmware version: {version}").format(version=version),
             )
+
+    def show_latest_firmware(self) -> None:
+        FirmwareModelDialog(self, self.usb.proxy_info).exec()
 
     def set_network(self):
         self.usb.set_network(self.combo_network.currentData())
