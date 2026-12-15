@@ -142,7 +142,7 @@ class ToolGui(QMainWindow):
         version_layout = QVBoxLayout(version_group)
         version_description = QLabel(
             self.tr(
-                "Supported over USB: BitBox01, BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
+                "Supported over USB: BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
             ),
             version_group,
         )
