@@ -33,9 +33,17 @@ def test_trezor_edition_and_model_are_selected_independently():
             {"version": [2, 8, 0], "url": "multi", "url_bitcoinonly": "btc"},
         ]
     )
-    assert latest.latest_version("trezor-safe-3-rev-b", "bitcoin-only", downloader=fetch).version == "2.8.0"
+    assert (
+        latest.latest_version(
+            "trezor_safe_3", "bitcoin-only", downloader=fetch, revision="trezor-safe-3-rev-b"
+        ).version
+        == "2.8.0"
+    )
     assert "/t3b1/" in fetch.call_args.args[0]
-    assert latest.latest_version("trezor-safe-3-rev-a", downloader=fetch).version == "2.9.0"
+    assert (
+        latest.latest_version("trezor_safe_3", downloader=fetch, revision="trezor-safe-3-rev-a").version
+        == "2.9.0"
+    )
 
 
 def test_jade_uses_matching_board_and_configuration():
@@ -49,10 +57,10 @@ def test_jade_uses_matching_board_and_configuration():
             }
         }
     )
-    assert latest.latest_version("jade-plus", "noradio", downloader=fetch).version == "1.0.10"
+    assert latest.latest_version("jade_plus", "noradio", downloader=fetch).version == "1.0.10"
     assert "/jade2.0/" in fetch.call_args.args[0]
     with pytest.raises(ValueError, match="configuration"):
-        latest.latest_version("jade-plus", downloader=fetch)
+        latest.latest_version("jade_plus", downloader=fetch)
 
 
 def test_bitbox_looks_for_model_and_edition_assets():
@@ -68,9 +76,9 @@ def test_bitbox_looks_for_model_and_edition_assets():
             },
         ]
     )
-    assert latest.latest_version("bitbox02-nova", "bitcoin-only", downloader=fetch).version == "9.9.0"
+    assert latest.latest_version("bitbox02_nova", "bitcoin-only", downloader=fetch).version == "9.9.0"
     with pytest.raises(RuntimeError, match="No official"):
-        latest.latest_version("bitbox02-nova", "multi", downloader=fetch)
+        latest.latest_version("bitbox02_nova", "multi", downloader=fetch)
 
 
 def test_keystone_filters_for_edition_checksum():
@@ -83,8 +91,13 @@ def test_keystone_filters_for_edition_checksum():
             },
         ]
     )
-    assert latest.latest_version("keystone-3", "bitcoin-only", downloader=fetch).version == "3.0.0"
-    assert latest.latest_version("keystone-3", "multi", downloader=fetch).version == "4.0.0"
+    assert (
+        latest.latest_version("keystone", "bitcoin-only", downloader=fetch, revision="keystone-3").version
+        == "3.0.0"
+    )
+    assert (
+        latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").version == "4.0.0"
+    )
 
 
 def test_keycard_selects_edition_assets():
@@ -94,31 +107,31 @@ def test_keycard_selects_edition_assets():
             {"tag_name": "v1.2.0", "assets": [{"name": "shellos-20250101-1.2.0-btc-only.bin"}]},
         ]
     )
-    assert latest.latest_version("keycard-shell", "bitcoin-only", downloader=fetch).version == "1.2.0"
-    assert latest.latest_version("keycard-shell", "multi", downloader=fetch).version == "1.3.0"
+    assert latest.latest_version("keycard_shell", "bitcoin-only", downloader=fetch).version == "1.2.0"
+    assert latest.latest_version("keycard_shell", "multi", downloader=fetch).version == "1.3.0"
 
 
 def test_coldcard_excludes_edge_releases():
     html = b"<h2>COLDCARD Mk5/Mk4</h2><h3>Current version: <strong>5.6.3</strong></h3><h2>COLDCARD Q</h2><h3>Current version: <strong>1.5.3Q</strong></h3><h2>COLDCARD Q (EDGE)</h2><h3>Current version: 9.0.0QX</h3>"
-    assert latest.latest_version("coldcard-q", downloader=Mock(return_value=html)).version == "1.5.3Q"
-    assert latest.latest_version("coldcard-mk4-mk5", downloader=Mock(return_value=html)).version == "5.6.3"
+    assert latest.latest_version("q", downloader=Mock(return_value=html)).version == "1.5.3Q"
+    assert latest.latest_version("coldcard", downloader=Mock(return_value=html)).version == "5.6.3"
     with pytest.raises(RuntimeError):
-        latest.latest_version("coldcard-q", downloader=Mock(return_value=b"<h2>COLDCARD Q</h2>"))
+        latest.latest_version("q", downloader=Mock(return_value=b"<h2>COLDCARD Q</h2>"))
 
 
 def test_unknown_model_and_invalid_edition_fail():
     with pytest.raises(ValueError, match="not supported"):
         latest.latest_version("unknown")
     with pytest.raises(ValueError, match="edition"):
-        latest.latest_version("trezor-safe-5", "unknown")
+        latest.latest_version("trezor_safe_5", "unknown")
 
 
 def test_gui_latest_lookup_handles_selection_and_cancellation():
     import os
     import bdkpython as bdk
     from PyQt6.QtCore import QCoreApplication
-    from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
-    from bitcoin_usb.tool_gui import ToolGui
+    from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+    from bitcoin_usb.tool_gui import FirmwareModelDialog, ToolGui
 
     app: QCoreApplication | None = QCoreApplication.instance()
     if app is None:
@@ -126,7 +139,11 @@ def test_gui_latest_lookup_handles_selection_and_cancellation():
             app = QApplication([])
     window = ToolGui(bdk.Network.REGTEST, Mock())
     with (
-        patch.object(QInputDialog, "getItem", side_effect=[("seedsigner", True), ("", False)]),
+        patch.object(
+            FirmwareModelDialog,
+            "exec",
+            side_effect=[QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected],
+        ),
         patch(
             "bitcoin_usb.tool_gui.latest_version",
             return_value=latest.LatestFirmware("1.2.3", "https://example.com"),
@@ -139,3 +156,49 @@ def test_gui_latest_lookup_handles_selection_and_cancellation():
         lookup.assert_called_once()
     window.close()
     assert app is QApplication.instance()
+
+
+def test_firmware_dialog_updates_choices():
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    dialog = FirmwareModelDialog()
+    dialog.vendor_combo.setCurrentText("Blockstream")
+    dialog.model_combo.setCurrentIndex(dialog.model_combo.findData("jade"))
+    assert not dialog.confirm_button.isEnabled()
+    dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("jade-1.1"))
+    assert dialog.confirm_button.isEnabled()
+    assert [dialog.edition_combo.itemText(i) for i in range(dialog.edition_combo.count())] == [
+        "noradio",
+        "ble",
+    ]
+    dialog.edition_combo.setCurrentText("ble")
+    assert dialog.selected_edition() == "ble"
+    dialog.vendor_combo.setCurrentText("Keystone")
+    assert not dialog.confirm_button.isEnabled()
+    dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("keystone-3"))
+    assert [dialog.edition_combo.itemText(i) for i in range(dialog.edition_combo.count())] == [
+        "multi",
+        "bitcoin-only",
+        "cypherpunk",
+    ]
+    dialog.vendor_combo.setCurrentText("SeedSigner")
+    assert not dialog.edition_combo.isEnabled()
+    assert dialog.selected_edition() == "multi"
+    dialog.close()
+    assert app is QApplication.instance()
+
+
+def test_shared_ids_require_matching_revision():
+    with pytest.raises(ValueError, match="revision"):
+        latest.latest_version("trezor_safe_3")
+    with pytest.raises(ValueError, match="revision"):
+        latest.latest_version("keystone")
+    with pytest.raises(ValueError, match="does not match"):
+        latest.latest_version("trezor_safe_3", revision="jade")

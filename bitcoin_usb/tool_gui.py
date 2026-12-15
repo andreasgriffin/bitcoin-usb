@@ -8,9 +8,11 @@ from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -27,12 +29,84 @@ from bitcoin_usb.firmware.dialog import _download_with_events, supported_devices
 from bitcoin_usb.firmware.latest import (
     BITBOX_MODELS,
     JADE_BOARDS,
-    MANUAL_MODELS,
-    SUPPORTED_MODELS,
     TREZOR_MODELS,
     latest_version,
 )
+from bitcoin_usb.signer_models import SignerModel, SignerModels
 from bitcoin_usb.usb_gui import USBGui
+
+
+class FirmwareModelDialog(QDialog):
+    """Select a signer, hardware revision, and firmware edition."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Latest firmware"))
+        self.vendor_combo = QComboBox(self)
+        self.model_combo = QComboBox(self)
+        self.revision_combo = QComboBox(self)
+        self.edition_combo = QComboBox(self)
+        self.vendor_combo.addItems(SignerModels.brands())
+        form = QFormLayout(self)
+        form.addRow(self.tr("Vendor:"), self.vendor_combo)
+        form.addRow(self.tr("Model:"), self.model_combo)
+        form.addRow(self.tr("Hardware revision:"), self.revision_combo)
+        form.addRow(self.tr("Edition or configuration:"), self.edition_combo)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
+        )
+        confirm_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        assert confirm_button is not None
+        self.confirm_button = confirm_button
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        form.addRow(self.buttons)
+        self.vendor_combo.currentTextChanged.connect(self.update_models)
+        self.model_combo.currentIndexChanged.connect(self.update_revisions)
+        self.revision_combo.currentIndexChanged.connect(self.update_editions)
+        self.update_models(self.vendor_combo.currentText())
+
+    def update_models(self, brand: str) -> None:
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        for model in SignerModels.as_list():
+            if model.brand_name == brand and model.revisions:
+                self.model_combo.addItem(model.display_name, model.id)
+        self.model_combo.blockSignals(False)
+        self.update_revisions()
+
+    def update_revisions(self) -> None:
+        self.revision_combo.blockSignals(True)
+        self.revision_combo.clear()
+        model: SignerModel | None = SignerModels.from_id(self.model_combo.currentData())
+        if model:
+            if len(model.revisions) > 1 or model.require_revision:
+                self.revision_combo.addItem(self.tr("Select a revision"), None)
+            for revision in model.revisions:
+                self.revision_combo.addItem(revision.name, revision.id)
+            self.revision_combo.setEnabled(len(model.revisions) > 1 or model.require_revision)
+        self.revision_combo.blockSignals(False)
+        self.update_editions()
+
+    def update_editions(self) -> None:
+        revision = self.revision_combo.currentData()
+        editions: tuple[str, ...] = ()
+        if revision in TREZOR_MODELS or revision in BITBOX_MODELS or revision == "keycard-shell":
+            editions = ("multi", "bitcoin-only")
+        elif revision == "keystone-3":
+            editions = ("multi", "bitcoin-only", "cypherpunk")
+        elif revision in JADE_BOARDS:
+            editions = ("noradio", "ble")
+        self.edition_combo.clear()
+        if editions:
+            self.edition_combo.addItems(list(editions))
+        else:
+            self.edition_combo.addItem(self.tr("Not applicable"), "multi")
+        self.edition_combo.setEnabled(bool(editions))
+        self.confirm_button.setEnabled(bool(revision))
+
+    def selected_edition(self) -> str:
+        return self.edition_combo.currentData() or self.edition_combo.currentText()
 
 
 class ToolGui(QMainWindow):
@@ -248,42 +322,25 @@ class ToolGui(QMainWindow):
             )
 
     def show_latest_firmware(self) -> None:
-        model, accepted = QInputDialog.getItem(
-            self,
-            self.tr("Latest firmware"),
-            self.tr("Select your exact device model:"),
-            list(SUPPORTED_MODELS + MANUAL_MODELS),
-            editable=False,
-        )
-        if not accepted:
+        dialog = FirmwareModelDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        editions = None
-        if model in TREZOR_MODELS or model in BITBOX_MODELS or model == "keycard-shell":
-            editions = ["multi", "bitcoin-only"]
-        elif model == "keystone-3":
-            editions = ["multi", "bitcoin-only", "cypherpunk"]
-        elif model in JADE_BOARDS:
-            editions = ["noradio", "ble"]
-        edition = "multi"
-        if editions:
-            edition, accepted = QInputDialog.getItem(
-                self,
-                self.tr("Firmware edition"),
-                self.tr("Select the installed firmware edition or configuration:"),
-                editions,
-                editable=False,
-            )
-            if not accepted:
-                return
+        model = dialog.model_combo.currentData()
+        revision = dialog.revision_combo.currentData()
+        edition = dialog.selected_edition()
         try:
             result = latest_version(
-                model, edition, proxy_info=self.usb.proxy_info, downloader=_download_with_events
+                model,
+                edition,
+                proxy_info=self.usb.proxy_info,
+                downloader=_download_with_events,
+                revision=revision,
             )
             QMessageBox.information(
                 self,
                 self.tr("Latest firmware"),
                 self.tr("Device: {model}\nLatest available firmware: {version}\nSource: {source}").format(
-                    model=model,
+                    model=dialog.model_combo.currentText(),
                     version=result.version,
                     source=result.source_url,
                 ),

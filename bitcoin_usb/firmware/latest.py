@@ -13,6 +13,8 @@ from typing import Any
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
 
+from bitcoin_usb.signer_models import SignerModels
+
 from .core import Downloader, download, version
 
 
@@ -146,7 +148,7 @@ def _github_release(releases: list[dict[str, Any]], predicate: Callable[[dict[st
     return max(candidates, key=version)
 
 
-def latest_version(
+def _latest_for_revision(
     model: str,
     edition: str = "multi",
     proxy_info: ProxyInfo | None = None,
@@ -229,3 +231,23 @@ def latest_version(
             _coldcard_version(fetch(url, "coldcard.com", proxy_info=proxy_info), model), url
         )
     raise ValueError(f"Firmware lookup is not supported for model: {model}")
+
+
+def latest_version(
+    model_id: str,
+    edition: str = "multi",
+    proxy_info: ProxyInfo | None = None,
+    downloader: Downloader | None = None,
+    revision: str | None = None,
+) -> LatestFirmware:
+    """Look up firmware using a shared signer ID and, when needed, a revision ID."""
+    model = SignerModels.from_id(model_id)
+    if model is None or not model.revisions:
+        raise ValueError(f"Firmware lookup is not supported for model: {model_id}")
+    if revision is None:
+        if model.require_revision or len(model.revisions) != 1:
+            raise ValueError("Select the exact firmware hardware revision.")
+        revision = model.revisions[0].id
+    if revision not in {item.id for item in model.revisions}:
+        raise ValueError(f"Firmware revision {revision} does not match {model_id}.")
+    return _latest_for_revision(revision, edition, proxy_info, downloader)
