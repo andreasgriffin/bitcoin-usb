@@ -157,16 +157,18 @@ class ToolGui(QMainWindow):
         )
         version_description.setWordWrap(True)
         version_layout.addWidget(version_description)
+        version_buttons = QHBoxLayout()
         self.firmware_version_button = SpinningButton(
             text=self.tr("Show firmware version"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
             parent=version_group,
         )
         self.firmware_version_button.clicked.connect(self.show_firmware_version)
-        version_layout.addWidget(self.firmware_version_button)
-        self.latest_firmware_button = QPushButton(self.tr("Check latest available firmware"), version_group)
+        version_buttons.addWidget(self.firmware_version_button)
+        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), version_group)
         self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
-        version_layout.addWidget(self.latest_firmware_button)
+        version_buttons.addWidget(self.latest_firmware_button)
+        version_layout.addLayout(version_buttons)
         device_layout.addWidget(version_group)
 
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)

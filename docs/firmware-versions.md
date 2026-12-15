@@ -1,6 +1,6 @@
 # Latest firmware versions
 
-`ToolGui` → Device → Check latest available firmware can look up a release
+`ToolGui` → Device → Check latest firmware can look up a release
 without connecting a signer. Select its exact model and, when prompted, its
 installed edition or Jade configuration. The installed-version button remains
 a separate USB operation. Ledger models direct users to Ledger Wallet and
