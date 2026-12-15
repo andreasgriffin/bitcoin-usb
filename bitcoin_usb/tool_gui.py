@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -22,7 +23,15 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from bitcoin_usb.firmware.dialog import supported_devices_text
+from bitcoin_usb.firmware.dialog import _download_with_events, supported_devices_text
+from bitcoin_usb.firmware.latest import (
+    BITBOX_MODELS,
+    JADE_BOARDS,
+    MANUAL_MODELS,
+    SUPPORTED_MODELS,
+    TREZOR_MODELS,
+    latest_version,
+)
 from bitcoin_usb.usb_gui import USBGui
 
 
@@ -155,6 +164,9 @@ class ToolGui(QMainWindow):
         )
         self.firmware_version_button.clicked.connect(self.show_firmware_version)
         version_layout.addWidget(self.firmware_version_button)
+        self.latest_firmware_button = QPushButton(self.tr("Check latest available firmware"), version_group)
+        self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
+        version_layout.addWidget(self.latest_firmware_button)
         device_layout.addWidget(version_group)
 
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
@@ -232,6 +244,50 @@ class ToolGui(QMainWindow):
                 self.tr("Firmware version"),
                 self.tr("Installed firmware version: {version}").format(version=version),
             )
+
+    def show_latest_firmware(self) -> None:
+        model, accepted = QInputDialog.getItem(
+            self,
+            self.tr("Latest firmware"),
+            self.tr("Select your exact device model:"),
+            list(SUPPORTED_MODELS + MANUAL_MODELS),
+            editable=False,
+        )
+        if not accepted:
+            return
+        editions = None
+        if model in TREZOR_MODELS or model in BITBOX_MODELS or model == "keycard-shell":
+            editions = ["multi", "bitcoin-only"]
+        elif model == "keystone-3":
+            editions = ["multi", "bitcoin-only", "cypherpunk"]
+        elif model in JADE_BOARDS:
+            editions = ["noradio", "ble"]
+        edition = "multi"
+        if editions:
+            edition, accepted = QInputDialog.getItem(
+                self,
+                self.tr("Firmware edition"),
+                self.tr("Select the installed firmware edition or configuration:"),
+                editions,
+                editable=False,
+            )
+            if not accepted:
+                return
+        try:
+            result = latest_version(
+                model, edition, proxy_info=self.usb.proxy_info, downloader=_download_with_events
+            )
+            QMessageBox.information(
+                self,
+                self.tr("Latest firmware"),
+                self.tr("Device: {model}\nLatest available firmware: {version}\nSource: {source}").format(
+                    model=model,
+                    version=result.version,
+                    source=result.source_url,
+                ),
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, self.tr("Latest firmware"), str(exc))
 
     def set_network(self):
         self.usb.set_network(self.combo_network.currentData())

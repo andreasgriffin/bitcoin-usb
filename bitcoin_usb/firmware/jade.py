@@ -23,8 +23,8 @@ from .core import (
     poll,
     require_upgrade,
     verify_sha256,
-    version,
 )
+from .latest import jade_release
 from .version import jade_info
 
 HOST = "jadefw.blockstream.com"
@@ -48,14 +48,7 @@ def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
 
 
 def _select_release(index, config, current):
-    entries = [r for r in index["stable"]["full"] if r["config"].lower() == config]
-    if not entries:
-        raise ValueError("No stable firmware matching the current Jade configuration.")
-
-    def release_version(entry):
-        return version(entry["version"])
-
-    release = max(entries, key=release_version)
+    release = jade_release(index, config)
     require_upgrade(current, release["version"])
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", release["filename"]) or release["filename"] in {".", ".."}:
         raise ValueError("Unexpected firmware filename.")
