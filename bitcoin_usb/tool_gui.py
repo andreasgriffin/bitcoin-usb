@@ -6,6 +6,7 @@ from bitcoin_safe_lib.gui.qt.spinning_button import SpinningButton
 from bitcoin_safe_lib.proxy_info import ProxyInfo
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -179,7 +180,11 @@ class ToolGui(QMainWindow):
             self.udev_button.clicked.connect(self.install_udev)
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
+        experimental_checkbox = QCheckBox(self.tr("Activate experimental features"), device_tab)
+        device_layout.addWidget(experimental_checkbox)
         firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
+        firmware_group.setEnabled(False)
+        experimental_checkbox.toggled.connect(firmware_group.setEnabled)
         firmware_layout = QVBoxLayout(firmware_group)
         firmware_description = QLabel(supported_devices_text(), firmware_group)
         firmware_description.setWordWrap(True)
