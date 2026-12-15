@@ -7,29 +7,24 @@ from hwilib.devices.bitbox02_lib.communication import devices
 from hwilib.devices.coldcard import ColdcardClient
 from hwilib.devices.digitalbitbox import get_firmware_version
 from hwilib.devices.keepkey import KeepkeyClient
-from jadepy import JadeAPI
 
-from . import bitbox02, jade, trezor
+from .device_info import bitbox_version, jade_info, trezor_client, trezor_installed_version
 
 
 def _bitbox_version(path: str) -> str:
     for info in devices.get_any_bitbox02s():
         if info["path"].decode() == path:
-            return bitbox02._version(info)
+            return bitbox_version(info)
     raise RuntimeError("Selected BitBox02 is no longer available in normal mode.")
 
 
 def _jade_version(path: str) -> str:
-    with JadeAPI.create_serial(device=path, timeout=15) as client:
-        info = client.get_version_info()
-    return jade._firmware_version(info)
+    return str(jade_info(path)["JADE_VERSION"])
 
 
 def _trezor_version(path: str) -> str:
-    with trezor._client(path) as client:
-        if client.features.bootloader_mode:
-            return trezor._snapshot(client)[2]
-        return trezor._running_version(client)
+    with trezor_client(path) as client:
+        return trezor_installed_version(client)
 
 
 def _coldcard_version(path: str) -> str:

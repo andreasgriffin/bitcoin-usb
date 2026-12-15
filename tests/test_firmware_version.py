@@ -29,17 +29,45 @@ def test_bitbox_version_matches_selected_path() -> None:
 
 
 def test_jade_and_trezor_versions() -> None:
-    jade = Mock()
-    jade.get_version_info.return_value = {"JADE_VERSION": "1.2.3"}
     client = SimpleNamespace(features=SimpleNamespace(bootloader_mode=False), version=(2, 9, 0))
     with (
-        patch.object(version.JadeAPI, "create_serial", return_value=nullcontext(jade)),
-        patch.object(version.trezor, "_client", return_value=nullcontext(client)),
+        patch.object(version, "jade_info", return_value={"JADE_VERSION": "1.2.3"}),
+        patch.object(version, "trezor_client", return_value=nullcontext(client)),
     ):
         assert version.installed_version("jade", "port") == "1.2.3"
         assert version.installed_version("trezor", "path") == "2.9.0"
     with pytest.raises(ValueError, match="supported"):
         version.installed_version("other", "path")
+
+
+@pytest.mark.parametrize(
+    ("firmware_present", "parts", "expected"),
+    [(True, (2, 8, 0), "2.8.0"), (False, (None, None, None), "not installed")],
+)
+def test_trezor_bootloader_version(
+    firmware_present: bool, parts: tuple[int | None, int | None, int | None], expected: str
+) -> None:
+    features = SimpleNamespace(
+        bootloader_mode=True,
+        firmware_present=firmware_present,
+        fw_major=parts[0],
+        fw_minor=parts[1],
+        fw_patch=parts[2],
+    )
+    client = SimpleNamespace(features=features)
+    with patch.object(version, "trezor_client", return_value=nullcontext(client)):
+        assert version.installed_version("trezor", "path") == expected
+
+
+def test_trezor_bootloader_without_version_fails() -> None:
+    features = SimpleNamespace(
+        bootloader_mode=True, firmware_present=True, fw_major=None, fw_minor=None, fw_patch=None
+    )
+    with (
+        patch.object(version, "trezor_client", return_value=nullcontext(SimpleNamespace(features=features))),
+        pytest.raises(RuntimeError, match="does not report installed firmware version"),
+    ):
+        version.installed_version("trezor", "path")
 
 
 def test_other_wallet_versions_close_connections() -> None:

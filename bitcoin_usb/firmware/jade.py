@@ -25,6 +25,7 @@ from .core import (
     verify_sha256,
     version,
 )
+from .device_info import jade_info
 
 HOST = "jadefw.blockstream.com"
 BOARDS = {"JADE": "jade", "JADE_V1.1": "jade1.1", "JADE_V2": "jade2.0", "JADE_V2C": "jade2.0c"}
@@ -32,10 +33,6 @@ BOARDS = {"JADE": "jade", "JADE_V1.1": "jade1.1", "JADE_V2": "jade2.0", "JADE_V2
 
 def _ports():
     return [p.device for p in list_ports.comports() if (p.vid, p.pid) in JadeSerialImpl.JADE_DEVICE_IDS]
-
-
-def _firmware_version(info: dict[str, Any]) -> str:
-    return str(info["JADE_VERSION"])
 
 
 def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -47,7 +44,7 @@ def _identity(info: dict[str, Any]) -> tuple[str, str, str, str]:
     mac = info.get("EFUSEMAC")
     if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-fA-F]{12}", mac):
         raise ValueError("Jade did not report a valid hardware identity (EFUSEMAC).")
-    return board, info["JADE_CONFIG"].lower(), _firmware_version(info), mac.upper()
+    return board, info["JADE_CONFIG"].lower(), info["JADE_VERSION"], mac.upper()
 
 
 def _select_release(index, config, current):
@@ -72,8 +69,7 @@ def prepare(
     paths = ensure_single_firmware_device(_ports(), "potential Jade")
     if one(paths, "potential Jade USB serial device") != path:
         raise RuntimeError("Selected Jade USB port is no longer available.")
-    with JadeAPI.create_serial(device=path, timeout=15) as jade:
-        info = jade.get_version_info()
+    info = jade_info(path)
     board, config, current, mac = identity = _identity(info)
     root = f"https://{HOST}/bin/{BOARDS[board]}"
     progress("Downloading official Jade release metadata", None)
@@ -137,8 +133,7 @@ def prepare(
             if not paths:
                 return None
             try:
-                with JadeAPI.create_serial(device=paths[0], timeout=3) as jade:
-                    info = jade.get_version_info()
+                info = jade_info(paths[0], timeout=3)
             except Exception:
                 return None
             result = _identity(info)

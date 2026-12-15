@@ -30,6 +30,7 @@ from .core import (
     verify_sha256,
     version,
 )
+from .device_info import bitbox_version as _version
 
 RELEASE_REPOSITORY = "BitBoxSwiss/bitbox02-firmware"
 RELEASES_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases?per_page=100"
@@ -85,10 +86,6 @@ def _normal_device() -> DeviceInfo:
     if bootloaders:
         raise RuntimeError("Disconnect all BitBox bootloader devices before starting an upgrade.")
     return one(normal, "normal-mode BitBox02")
-
-
-def _version(info) -> str:
-    return str(devices.parse_device_version(info["serial_number"]))
 
 
 def _check_intermediate_upgrades(current: int, target: int, boot_version: str) -> None:

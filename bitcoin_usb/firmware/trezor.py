@@ -5,7 +5,6 @@ Use the official automatic upgrade command; never request manual bootloader entr
 
 import json
 import logging
-from contextlib import contextmanager
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
 from trezorlib import device, firmware, messages
@@ -14,8 +13,6 @@ from trezorlib.models import USBID_TREZOR_CORE, USBID_TREZOR_CORE_BOOTLOADER
 from trezorlib.transport import TransportException, all_transports
 from trezorlib.transport.webusb import WebUsbTransport
 from usb1 import USBErrorIO, USBErrorNoDevice, USBErrorPipe, USBErrorTimeout
-
-from bitcoin_usb.trezor_thp import TrezorThpClient
 
 from .core import (
     Downloader,
@@ -28,6 +25,8 @@ from .core import (
     require_upgrade,
     version,
 )
+from .device_info import trezor_client as _client
+from .device_info import trezor_installed_version
 
 logger = logging.getLogger(__name__)
 
@@ -44,26 +43,9 @@ def _paths():
     ]
 
 
-@contextmanager
-def _client(path):
-    connection = TrezorThpClient(path=path, prefix_search=False)
-    try:
-        # Share Qt pairing/PIN callbacks and cached THP credentials with signing.
-        connection.refresh_features()
-        yield connection.client
-    finally:
-        connection.close()
-
-
 def _snapshot(client):
     f = client.features
-    installed = (f.fw_major, f.fw_minor, f.fw_patch)
-    if f.firmware_present is False:
-        current = "not installed"
-    elif None in installed:
-        raise RuntimeError("Bootloader does not report installed firmware version; use Trezor Suite.")
-    else:
-        current = ".".join(map(str, installed))
+    current = trezor_installed_version(client)
     return client.model.internal_name, tuple(client.version), current, bool(f.unit_btconly)
 
 
@@ -86,14 +68,10 @@ def _select_release(releases, boot_version, current, bitcoin_only):
     return release, target
 
 
-def _running_version(client) -> str:
-    return ".".join(map(str, client.version))
-
-
 def _installed(client) -> tuple[str, str, bool]:
     if client.features.bootloader_mode:
         raise RuntimeError("Connect Trezor in normal mode to detect its installed firmware edition.")
-    current = _running_version(client)
+    current = trezor_installed_version(client)
     return client.model.internal_name, current, cli._should_use_bitcoin_only(client.features)
 
 
