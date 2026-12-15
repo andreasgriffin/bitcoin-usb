@@ -66,6 +66,7 @@ class DeviceDialog(QDialog):
         autoselect_if_1_device: bool = False,
         autoscan_mode: AutoScanMode = AutoScanMode.USB,
         window_icon: QIcon | None = None,
+        usb_only: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Select the detected device"))
@@ -77,10 +78,12 @@ class DeviceDialog(QDialog):
         self.network = network
         self.loop_in_thread = loop_in_thread
         self.usb_scan_callback = usb_scan_callback
-        self.bluetooth_scan_callback = bluetooth_scan_callback
+        self.bluetooth_scan_callback = None if usb_only else bluetooth_scan_callback
         self.install_udev_callback = install_udev_callback
         self.autoselect_if_1_device = autoselect_if_1_device
-        self.autoscan_mode = autoscan_mode
+        self.autoscan_mode = (
+            AutoScanMode.USB if usb_only and autoscan_mode is AutoScanMode.BLUETOOTH else autoscan_mode
+        )
         self.selected_device: dict[str, Any] | None = None
         self._devices_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._active_scan_future: Future[list[dict[str, Any]]] | None = None

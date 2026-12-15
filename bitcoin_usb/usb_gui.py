@@ -1,3 +1,4 @@
+import importlib
 import logging
 import platform
 import re
@@ -9,19 +10,24 @@ from typing import Any, TypeVar, cast
 
 import bdkpython as bdk
 import hwilib.commands as hwi_commands
+import hwilib.devices as hwi_devices
 from bitcoin_safe_lib.async_tools.loop_in_thread import LoopInThread
 from bitcoin_safe_lib.gui.qt.signal_tracker import SignalProtocol
 from bitcoin_safe_lib.gui.qt.util import question_dialog
+from bitcoin_safe_lib.proxy_info import ProxyInfo
 from bitcoin_safe_lib.util_os import xdg_open_file
 from bleak import BleakClient, BleakScanner
 from cbor2 import CBORDecodeEOF
 from hwilib.devices.bitbox02 import Bitbox02Client
+from hwilib.devices.jadepy.jade_serial import JadeSerialImpl
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QMessageBox, QPushButton, QWidget
+from serial.tools import list_ports
 
 from bitcoin_usb.address_types import AddressType
 from bitcoin_usb.dialogs import AutoScanMode, DeviceDialog, get_message_box
+from bitcoin_usb.firmware.dialog import show_firmware_dialog
 from bitcoin_usb.jade_ble_client import discover_jade_ble_devices, scan_ble_devices
 from bitcoin_usb.trezor_thp import enumerate_trezor_thp_devices, is_trezor_modern_device
 
@@ -45,9 +51,35 @@ def _merge_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(merged.values())
 
 
-def enumerate_available_devices(allow_emulators: bool, chain) -> list[dict[str, Any]]:
-    devices = hwi_commands.enumerate(allow_emulators=allow_emulators, chain=chain)
-    return _merge_devices(devices + enumerate_trezor_thp_devices())
+def enumerate_available_devices(
+    allow_emulators: bool, chain, proxy_info: ProxyInfo | None = None, usb_only: bool = False
+) -> list[dict[str, Any]]:
+    allow_emulators = allow_emulators and not usb_only
+    if proxy_info is None:
+        devices = hwi_commands.enumerate(allow_emulators=allow_emulators, chain=chain)
+    else:
+        # HWI's Jade enumerator authenticates without a proxy. Discover its serial
+        # ports without opening them; authentication happens in JadeUsbProxyClient.
+        devices = [
+            {
+                "type": "jade",
+                "model": "jade",
+                "path": port.device,
+                "needs_pin_sent": False,
+                "needs_passphrase_sent": False,
+            }
+            for port in list_ports.comports()
+            if (port.vid, port.pid) in JadeSerialImpl.JADE_DEVICE_IDS
+        ]
+        for name in hwi_devices.__all__:
+            if name == "jade":
+                continue
+            try:
+                module = importlib.import_module(f"hwilib.devices.{name}")
+                devices.extend(module.enumerate(None, False, chain, allow_emulators))
+            except ImportError as exc:
+                logger.warning("Cannot enumerate %s devices: %s", name, exc)
+    return _merge_devices(devices + enumerate_trezor_thp_devices(usb_only=usb_only))
 
 
 def is_ble_available() -> bool:
@@ -103,6 +135,7 @@ class USBGui(QObject):
         enable_bluetooth: bool = True,
         autoscan_mode: AutoScanMode = AutoScanMode.USB,
         window_icon: QIcon | None = None,
+        proxy_info: ProxyInfo | None = None,
     ) -> None:
         super().__init__()
         self.autoselect_if_1_device = autoselect_if_1_device
@@ -115,6 +148,7 @@ class USBGui(QObject):
         self.initalization_label = clean_string(initalization_label)
         self.allow_emulators_only_for_testnet_works = allow_emulators_only_for_testnet_works
         self.window_icon = window_icon
+        self.proxy_info = proxy_info
 
     def _apply_window_icon(self, widget: QWidget) -> None:
         if self.window_icon is not None:
@@ -126,7 +160,7 @@ class USBGui(QObject):
     def set_autoscan_mode(self, autoscan_mode: AutoScanMode) -> None:
         self.autoscan_mode = autoscan_mode
 
-    def get_devices(self) -> list[dict[str, Any]]:
+    def get_devices(self, usb_only: bool = False) -> list[dict[str, Any]]:
         "Enumerate available HWI devices."
         allow_emulators = True
         if self.allow_emulators_only_for_testnet_works:
@@ -138,10 +172,12 @@ class USBGui(QObject):
         return enumerate_available_devices(
             allow_emulators=allow_emulators,
             chain=bdknetwork_to_chain(self.network),
+            proxy_info=self.proxy_info,
+            usb_only=usb_only,
         )
 
-    def get_device(self) -> dict[str, Any] | None:
-        "Returns the found devices WITHOUT unlocking them first.  Misses the fingerprints"
+    def get_device(self, usb_only: bool = False) -> dict[str, Any] | None:
+        """Select a device using normal HWI discovery, which may prompt for unlock."""
         bluetooth_scan_callback: Callable[[], list[dict[str, Any]]] | None = None
         if self.enable_bluetooth:
             bluetooth_scan_callback = self.get_bluetooth_devices
@@ -150,7 +186,8 @@ class USBGui(QObject):
             self._parent,
             network=self.network,
             loop_in_thread=self.loop_in_thread,
-            usb_scan_callback=self.get_devices,
+            usb_scan_callback=partial(self.get_devices, usb_only=usb_only),
+            usb_only=usb_only,
             bluetooth_scan_callback=bluetooth_scan_callback,
             install_udev_callback=self.linux_cmd_install_udev_as_sudo
             if platform.system() == "Linux"
@@ -224,6 +261,7 @@ class USBGui(QObject):
                 network=self.network,
                 loop_in_thread=self.loop_in_thread,
                 initalization_label=self.initalization_label,
+                proxy_info=self.proxy_info,
             ) as device:
                 return operation(device)
 
@@ -389,6 +427,22 @@ class USBGui(QObject):
         finally:
             self.signal_end_hwi_blocker.emit()
         return None
+
+    def update_firmware(self, parent: QWidget | None = None) -> bool:
+        """Select the USB device and run the explicit firmware update dialog."""
+        try:
+            selected_device = self.get_device(usb_only=True)
+            if selected_device is None:
+                return False
+            return show_firmware_dialog(
+                parent,
+                self.loop_in_thread,
+                selected_device,
+                run_in_worker=self._should_run_in_worker(selected_device),
+                proxy_info=self.proxy_info,
+            )
+        finally:
+            self.signal_end_hwi_blocker.emit()
 
     def set_network(self, network: bdk.Network):
         self.network = network

@@ -42,7 +42,7 @@ def test_enumerate_available_devices_merges_trezor_thp(monkeypatch) -> None:
     monkeypatch.setattr("hwilib.commands.enumerate", lambda allow_emulators=False, chain=None: hwi_devices)
     monkeypatch.setattr(
         "bitcoin_usb.usb_gui.enumerate_trezor_thp_devices",
-        lambda: thp_devices,
+        lambda usb_only=False: thp_devices,
     )
 
     devices = enumerate_available_devices(
