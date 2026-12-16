@@ -23,7 +23,7 @@ class FirmwareAction(StrEnum):
 
 # Signer IDs and HWI device types are different namespaces. A type can cover
 # several signer models, including revisions detected only after connecting.
-SIGNER_DEVICE_TYPES = {
+HWI_SIGNER_DEVICE_TYPES = {
     **dict.fromkeys(("bitbox02", "bitbox02_nova"), "bitbox02"),
     **dict.fromkeys(("jade", "jade_plus", "jade_core"), "jade"),
     **dict.fromkeys(
@@ -51,13 +51,13 @@ def supported_model_ids(action: FirmwareAction) -> set[str]:
     if action == FirmwareAction.INSTALLED_VERSION:
         return {
             model
-            for model, device_type in SIGNER_DEVICE_TYPES.items()
+            for model, device_type in HWI_SIGNER_DEVICE_TYPES.items()
             if device_type in INSTALLED_VERSION_TYPES
         }
     if action == FirmwareAction.UPDATE:
         return {
             model
-            for model, device_type in SIGNER_DEVICE_TYPES.items()
+            for model, device_type in HWI_SIGNER_DEVICE_TYPES.items()
             if device_type in UPDATE_TYPES and model != "trezor_one"
         }
     raise ValueError(f"Unknown firmware action: {action}")
