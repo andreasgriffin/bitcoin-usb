@@ -241,18 +241,32 @@ def _latest_for_revision(
     if model in TREZOR_MODELS:
         url = f"https://data.trezor.io/firmware/{TREZOR_MODELS[model]}/releases.json"
         releases = json.loads(fetch(url, "data.trezor.io", proxy_info=proxy_info))
-        return LatestFirmware(trezor_release(releases, edition == "bitcoin-only")[1], url)
+        release, target = trezor_release(releases, edition == "bitcoin-only")
+        path = release["url_bitcoinonly" if edition == "bitcoin-only" else "url"]
+        if not isinstance(path, str) or not re.fullmatch(
+            rf"data/firmware/{re.escape(TREZOR_MODELS[model])}/[A-Za-z0-9_.-]+", path
+        ):
+            raise ValueError("Unexpected Trezor firmware path.")
+        return LatestFirmware(target, "https://data.trezor.io/" + path.removeprefix("data/"))
     if model in JADE_BOARDS:
-        url = f"https://jadefw.blockstream.com/bin/{JADE_BOARDS[model]}/index.json"
-        index = json.loads(fetch(url, "jadefw.blockstream.com", proxy_info=proxy_info))
-        return LatestFirmware(jade_release(index, edition)["version"], url)
+        root = f"https://jadefw.blockstream.com/bin/{JADE_BOARDS[model]}"
+        index = json.loads(fetch(root + "/index.json", "jadefw.blockstream.com", proxy_info=proxy_info))
+        release = jade_release(index, edition)
+        filename = release["filename"]
+        if (
+            not isinstance(filename, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+", filename)
+            or filename in {".", ".."}
+        ):
+            raise ValueError("Unexpected Jade firmware filename.")
+        return LatestFirmware(release["version"], root + "/" + filename)
     if model in BITBOX_MODELS:
         url = "https://api.github.com/repos/BitBoxSwiss/bitbox02-firmware/releases?per_page=100"
         releases = json.loads(fetch(url, "api.github.com", proxy_info=proxy_info))
-        target, _, _ = bitbox_release(
+        target, firmware_url, _ = bitbox_release(
             releases, "btconly" if edition == "bitcoin-only" else "multi", BITBOX_MODELS[model]
         )
-        return LatestFirmware(target, "https://github.com/BitBoxSwiss/bitbox02-firmware/releases")
+        return LatestFirmware(target, firmware_url)
     if model in {"coldcard-mk4-mk5", "coldcard-q"}:
         url = "https://coldcard.com/downloads"
         return LatestFirmware(

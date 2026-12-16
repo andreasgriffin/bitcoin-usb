@@ -64,6 +64,7 @@ class FirmwareModelDialog(QDialog):
         super().__init__(parent)
         self.proxy_info = proxy_info
         self.setWindowTitle(self.tr("Latest firmware"))
+        self.setMinimumSize(600, 300)
         self.vendor_combo = QComboBox(self)
         self.model_combo = QComboBox(self)
         self.revision_combo = QComboBox(self)
@@ -199,6 +200,10 @@ class FirmwareModelDialog(QDialog):
             url = html.escape(source_url, quote=True)
             text += f'<br>{html.escape(self.tr("Source:"))} <a href="{url}">{url}</a>'
         self.result_label.setText(text)
+        layout = self.layout()
+        if layout is not None:
+            layout.activate()
+        self.resize(self.width(), max(self.height(), self.sizeHint().height()))
 
     def check_latest(self) -> None:
         self.check_button.setEnabled(False)
