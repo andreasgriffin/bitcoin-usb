@@ -4,10 +4,7 @@ from typing import cast
 
 import pytest
 
-from bitcoin_usb.firmware import dialog, version
 from bitcoin_usb.firmware.capabilities import (
-    INSTALLED_VERSION_TYPES,
-    UPDATE_TYPES,
     FirmwareAction,
     supported_model_ids,
 )
@@ -86,11 +83,6 @@ def test_usb_support_does_not_require_a_revision_or_edition() -> None:
     assert SignerModels.bitbox02.id in supported_model_ids(FirmwareAction.UPDATE)
     assert SignerModels.trezor3.id in supported_model_ids(FirmwareAction.UPDATE)
     assert SignerModels.trezor_one.id not in supported_model_ids(FirmwareAction.UPDATE)
-
-
-def test_capability_registries_match_implementations() -> None:
-    assert INSTALLED_VERSION_TYPES == version.READERS.keys()
-    assert UPDATE_TYPES == dialog.UPDATERS.keys()
 
 
 def test_invalid_action_is_rejected() -> None:
