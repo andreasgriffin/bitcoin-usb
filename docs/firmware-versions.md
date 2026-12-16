@@ -49,3 +49,33 @@ require intermediate updates, and network metadata can be unavailable or stale.
 Follow the vendor's instructions and verify firmware independently before
 installing. This lookup does not download or install firmware. The experimental
 USB updater's existing validation and confirmation remain separate.
+
+## Checking action availability
+
+Applications can query supported signer model IDs without a USB device or network access:
+
+```python
+from bitcoin_usb.firmware.capabilities import FirmwareAction, supported_model_ids
+from bitcoin_usb.signer_models import SignerModels
+
+if SignerModels.bitbox02.id in supported_model_ids(FirmwareAction.UPDATE):
+    print("USB firmware updating is implemented")
+```
+
+The actions are `INSTALLED_VERSION`, `LATEST_VERSION`, and `UPDATE`. The
+function returns a set of stable IDs from `SignerModels`; each ID identifies the
+manufacturer and model. A model is included if at least one revision and
+edition is supported, even when those details are unknown. The connected device
+identifies its revision and edition for a USB update. The latest-version lookup
+requires an explicit revision for ambiguous models, and a valid edition or
+Jade configuration; see the examples above. Ledger models are excluded from
+latest-version support because they require a manual vendor check. Some USB
+readers, such as KeepKey and Digital BitBox, have no `SignerModels` ID and cannot
+be queried through this model-based API.
+
+The set describes what the library implements, not a guarantee that an
+operation will succeed. A particular revision or edition may be unsupported,
+a USB device may be disconnected or in an incompatible mode, or a device may
+require an intermediate update. Vendor metadata and networks can also fail.
+Callers should still handle operational errors. USB updates are experimental
+and subject to the restrictions in [the update guide](firmware-update.md).

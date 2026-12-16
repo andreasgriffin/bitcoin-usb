@@ -6,8 +6,6 @@ from functools import partial
 from typing import Any
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
-from hwilib.devices.bitbox02 import SIMULATOR_PATH as BITBOX02_SIMULATOR_PATH
-from hwilib.devices.jade import SIMULATOR_PATH as JADE_SIMULATOR_PATH
 from PyQt6.QtCore import QCoreApplication, QEventLoop, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
     QDialog,
@@ -20,6 +18,9 @@ from PyQt6.QtWidgets import (
 from bitcoin_usb.util import run_device_task
 
 from . import bitbox02, jade, trezor
+from .capabilities import BITBOX02_SIMULATOR_PATH as BITBOX02_SIMULATOR_PATH
+from .capabilities import JADE_SIMULATOR_PATH as JADE_SIMULATOR_PATH
+from .capabilities import usb_update_device_supported
 from .core import MAX_IMAGE_BYTES, FirmwareUpToDate, download, exclusive
 
 UPDATERS = {"trezor": trezor.prepare, "jade": jade.prepare, "bitbox02": bitbox02.prepare}
@@ -121,17 +122,8 @@ def show_firmware_dialog(
 
     title = tr("Hardware wallet firmware")
     vendor = selected_device.get("type")
-    model = str(selected_device.get("model", "")).lower()
     path = selected_device.get("path")
-    if (
-        not isinstance(vendor, str)
-        or vendor not in UPDATERS
-        or selected_device.get("transport", "usb") != "usb"
-        or model.endswith("_simulator")
-        or path in (BITBOX02_SIMULATOR_PATH, JADE_SIMULATOR_PATH)
-        or (isinstance(path, str) and path.startswith("udp:"))
-        or (vendor == "trezor" and model == "trezor_1")
-    ):
+    if not usb_update_device_supported(selected_device):
         QMessageBox.information(
             parent,
             tr("Not supported"),
@@ -141,6 +133,7 @@ def show_firmware_dialog(
         )
         return False
 
+    assert isinstance(vendor, str)
     try:
         if not isinstance(path, str) or not path:
             raise ValueError(tr("The selected device has no USB path."))
