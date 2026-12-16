@@ -29,17 +29,21 @@ def test_github_release_skips_prereleases_and_sorts_versions():
 def test_trezor_edition_and_model_are_selected_independently():
     fetch = downloader(
         [
-            {"version": [2, 9, 0], "url": "multi"},
-            {"version": [2, 8, 0], "url": "multi", "url_bitcoinonly": "btc"},
+            {"version": [2, 9, 0], "url": "data/firmware/t3b1/multi-2.9.0.bin"},
+            {
+                "version": [2, 8, 0],
+                "url": "data/firmware/t3b1/multi-2.8.0.bin",
+                "url_bitcoinonly": "data/firmware/t3b1/btc-2.8.0.bin",
+            },
         ]
     )
-    assert (
-        latest.latest_version(
-            "trezor_safe_3", "bitcoin-only", downloader=fetch, revision="trezor-safe-3-rev-b"
-        ).version
-        == "2.8.0"
+    result = latest.latest_version(
+        "trezor_safe_3", "bitcoin-only", downloader=fetch, revision="trezor-safe-3-rev-b"
     )
+    assert result.version == "2.8.0"
+    assert result.source_url == "https://github.com/trezor/data/tree/master/firmware/t3b1"
     assert "/t3b1/" in fetch.call_args.args[0]
+    fetch = downloader([{"version": [2, 9, 0], "url": "data/firmware/t2b1/multi-2.9.0.bin"}])
     assert (
         latest.latest_version("trezor_safe_3", downloader=fetch, revision="trezor-safe-3-rev-a").version
         == "2.9.0"
@@ -51,13 +55,16 @@ def test_jade_uses_matching_board_and_configuration():
         {
             "stable": {
                 "full": [
-                    {"config": "noradio", "version": "1.0.10"},
-                    {"config": "ble", "version": "1.0.12"},
+                    {"config": "noradio", "version": "1.0.10", "filename": "1.0.10_noradio.bin"},
+                    {"config": "ble", "version": "1.0.12", "filename": "1.0.12_ble.bin"},
                 ]
             }
         }
     )
-    assert latest.latest_version("jade_plus", "noradio", downloader=fetch).version == "1.0.10"
+    result = latest.latest_version("jade_plus", "noradio", downloader=fetch)
+    assert result.version == "1.0.10"
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/download.html"
+    assert latest.latest_version("jade_plus", "ble", downloader=fetch).source_url == result.source_url
     assert "/jade2.0/" in fetch.call_args.args[0]
     with pytest.raises(ValueError, match="edition"):
         latest.latest_version("jade_plus", downloader=fetch)
@@ -76,9 +83,31 @@ def test_bitbox_looks_for_model_and_edition_assets():
             },
         ]
     )
-    assert latest.latest_version("bitbox02_nova", "bitcoin-only", downloader=fetch).version == "9.9.0"
+    result = latest.latest_version("bitbox02_nova", "bitcoin-only", downloader=fetch)
+    assert result.version == "9.9.0"
+    assert (
+        result.source_url == "https://github.com/BitBoxSwiss/bitbox02-firmware/releases/tag/firmware/v9.9.0"
+    )
     with pytest.raises(RuntimeError, match="No official"):
         latest.latest_version("bitbox02_nova", "multi", downloader=fetch)
+
+
+def test_download_pages_do_not_use_untrusted_firmware_paths():
+    jade = {"stable": {"full": [{"config": "ble", "version": "1.0.0", "filename": "../other.bin"}]}}
+    result = latest.latest_version("jade_plus", "ble", downloader=downloader(jade))
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/download.html"
+    trezor = [{"version": [2, 9, 0], "url": "https://example.com/firmware.bin"}]
+    result = latest.latest_version(
+        "trezor_safe_3", downloader=downloader(trezor), revision="trezor-safe-3-rev-b"
+    )
+    assert result.source_url == "https://github.com/trezor/data/tree/master/firmware/t3b1"
+
+
+@pytest.mark.parametrize("model,revision", [("jade", "jade"), ("jade", "jade-1.1"), ("jade_core", None)])
+def test_other_jade_models_link_to_web_updater(model, revision):
+    index = {"stable": {"full": [{"config": "noradio", "version": "1.0.0"}]}}
+    result = latest.latest_version(model, "noradio", downloader=downloader(index), revision=revision)
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/fwupgrade.html"
 
 
 def test_keystone_filters_for_edition_checksum():
@@ -97,6 +126,10 @@ def test_keystone_filters_for_edition_checksum():
     )
     assert (
         latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").version == "4.0.0"
+    )
+    assert (
+        latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").source_url
+        == "https://keyst.one/firmware"
     )
 
 
@@ -446,3 +479,25 @@ def test_gui_result_escapes_text_and_builds_manual_ledger_link():
     assert '<a href="https://support.ledger.com/article/4404389344913-zd">' in dialog.result_label.text()
     dialog.close()
     assert app is QApplication.instance()
+
+
+def test_gui_expands_for_long_firmware_result():
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    dialog = FirmwareModelDialog()
+    dialog.show()
+    app.processEvents()
+    assert dialog.width() >= 600
+    assert dialog.height() >= 300
+    dialog.show_result("Could not check firmware: " + "A long error message. " * 60)
+    app.processEvents()
+    assert dialog.result_label.height() >= dialog.result_label.heightForWidth(dialog.result_label.width())
+    assert dialog.buttons.geometry().bottom() <= dialog.height()
+    dialog.close()

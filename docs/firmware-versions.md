@@ -21,6 +21,11 @@ release = latest_version(
 print(release.version, release.source_url)
 ```
 
+`source_url` links to an official firmware download, update, or release page.
+Jade Plus has a dedicated download page; other Jade models use Blockstream's
+web updater. Trezor links to the firmware files for the selected hardware
+revision, and BitBox links to the selected release.
+
 `SignerModels` provides stable signer IDs, brand names, display names and the
 available firmware revisions. The signer IDs are shared with Bitcoin Safe and
 are distinct from vendor release-stream revision IDs. Keystone is a broad
