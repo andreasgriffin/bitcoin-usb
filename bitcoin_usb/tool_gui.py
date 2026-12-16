@@ -339,29 +339,41 @@ class ToolGui(QMainWindow):
 
         device_tab = QWidget()
         device_layout = QVBoxLayout(device_tab)
-        version_group = QGroupBox(self.tr("Firmware version"), device_tab)
-        version_layout = QVBoxLayout(version_group)
+        firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
+        firmware_layout = QVBoxLayout(firmware_group)
         version_description = QLabel(
             self.tr(
                 "Supported over USB: BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
             ),
-            version_group,
+            firmware_group,
         )
         version_description.setWordWrap(True)
-        version_layout.addWidget(version_description)
+        firmware_layout.addWidget(version_description)
         version_buttons = QHBoxLayout()
         self.firmware_version_button = SpinningButton(
             text=self.tr("Show firmware version"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=version_group,
+            parent=firmware_group,
         )
         self.firmware_version_button.clicked.connect(self.show_firmware_version)
         version_buttons.addWidget(self.firmware_version_button)
-        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), version_group)
+        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), firmware_group)
         self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
         version_buttons.addWidget(self.latest_firmware_button)
-        version_layout.addLayout(version_buttons)
-        device_layout.addWidget(version_group)
+        firmware_layout.addLayout(version_buttons)
+        firmware_description = QLabel(supported_devices_text(), firmware_group)
+        firmware_description.setWordWrap(True)
+        firmware_layout.addWidget(firmware_description)
+        experimental_checkbox = QCheckBox(self.tr("Enable experimental firmware updates"), firmware_group)
+        firmware_layout.addWidget(experimental_checkbox)
+        firmware_button = QPushButton(
+            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
+        )
+        firmware_button.setEnabled(False)
+        experimental_checkbox.toggled.connect(firmware_button.setEnabled)
+        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
+        firmware_layout.addWidget(firmware_button)
+        device_layout.addWidget(firmware_group)
 
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
         recovery_layout = QVBoxLayout(recovery_group)
@@ -405,21 +417,6 @@ class ToolGui(QMainWindow):
             self.udev_button.clicked.connect(self.install_udev)
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
-        experimental_checkbox = QCheckBox(self.tr("Activate experimental features"), device_tab)
-        device_layout.addWidget(experimental_checkbox)
-        firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
-        firmware_group.setEnabled(False)
-        experimental_checkbox.toggled.connect(firmware_group.setEnabled)
-        firmware_layout = QVBoxLayout(firmware_group)
-        firmware_description = QLabel(supported_devices_text(), firmware_group)
-        firmware_description.setWordWrap(True)
-        firmware_layout.addWidget(firmware_description)
-        firmware_button = QPushButton(
-            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
-        )
-        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
-        firmware_layout.addWidget(firmware_button)
-        device_layout.addWidget(firmware_group)
         device_layout.addStretch()
         tab_widget.addTab(device_tab, self.tr("Device"))
 
