@@ -305,6 +305,103 @@ def test_firmware_dialog_updates_choices():
     assert app is QApplication.instance()
 
 
+def test_firmware_dialog_prefills_and_hides_individual_fields():
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication, QFormLayout
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    dialog = FirmwareModelDialog(
+        model_id="jade", revision="jade-1.1", edition="ble", hide_vendor=True, hide_revision=True
+    )
+    form = dialog.layout()
+    assert isinstance(form, QFormLayout)
+    assert dialog.vendor_combo.currentText() == "Blockstream"
+    assert dialog.model_combo.currentData() == "jade"
+    assert dialog.revision_combo.currentData() == "jade-1.1"
+    assert dialog.selected_edition() == "ble"
+    assert not form.isRowVisible(dialog.vendor_combo)
+    assert form.isRowVisible(dialog.model_combo)
+    assert not form.isRowVisible(dialog.revision_combo)
+    assert form.isRowVisible(dialog.edition_combo)
+    with patch(
+        "bitcoin_usb.tool_gui.latest_version", return_value=latest.LatestFirmware("1.2.3", "")
+    ) as lookup:
+        dialog.check_button.click()
+        assert lookup.call_args.args == ("jade", "ble")
+        assert lookup.call_args.kwargs["revision"] == "jade-1.1"
+    dialog.close()
+    assert app is QApplication.instance()
+
+
+def test_firmware_dialog_partial_prefills_follow_dependent_choices():
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication, QFormLayout
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    dialog = FirmwareModelDialog(
+        vendor="Blockstream",
+        model_id="jade",
+        revision="jade-1.1",
+        edition="ble",
+        hide_model=True,
+        hide_edition=True,
+    )
+    form = dialog.layout()
+    assert isinstance(form, QFormLayout)
+    assert not form.isRowVisible(dialog.model_combo)
+    assert not form.isRowVisible(dialog.edition_combo)
+    assert dialog.selected_edition() == "ble"
+    dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("jade"))
+    assert dialog.selected_edition() == "noradio"
+    dialog.close()
+
+    inferred = FirmwareModelDialog(revision="trezor-safe-3-rev-b")
+    assert inferred.vendor_combo.currentText() == "Trezor"
+    assert inferred.model_combo.currentData() == "trezor_safe_3"
+    assert inferred.revision_combo.currentData() == "trezor-safe-3-rev-b"
+    inferred.close()
+    assert app is QApplication.instance()
+
+
+@pytest.mark.parametrize(
+    "prefill",
+    [
+        {"vendor": "Unknown"},
+        {"model_id": "unknown"},
+        {"revision": "unknown"},
+        {"revision": "coldcard-mk4-mk5"},
+        {"vendor": "Trezor", "model_id": "jade"},
+        {"model_id": "jade", "revision": "trezor-safe-3-rev-b"},
+        {"model_id": "jade_plus", "edition": "bitcoin-only"},
+        {"model_id": "jade", "edition": "ble"},
+        {"edition": "unknown"},
+    ],
+)
+def test_firmware_dialog_rejects_invalid_prefills(prefill):
+    import os
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QApplication
+    from bitcoin_usb.tool_gui import FirmwareModelDialog
+
+    app: QCoreApplication | None = QCoreApplication.instance()
+    if app is None:
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+            app = QApplication([])
+    with pytest.raises(ValueError):
+        FirmwareModelDialog(**prefill)
+    assert app is QApplication.instance()
+
+
 def test_shared_ids_require_matching_revision():
     with pytest.raises(ValueError, match="revision"):
         latest.latest_version("trezor_safe_3")

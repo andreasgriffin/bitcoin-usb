@@ -38,10 +38,56 @@ from bitcoin_usb.usb_gui import USBGui
 
 
 class FirmwareModelDialog(QDialog):
-    """Select a signer, hardware revision, and firmware edition."""
+    """Select a signer, hardware revision, and firmware edition.
 
-    def __init__(self, parent: QWidget | None = None, proxy_info: ProxyInfo | None = None) -> None:
+    Prefills use a vendor name, signer model ID, revision ID, and edition as
+    accepted by latest_version. A model implies its vendor; an unambiguous
+    revision implies its model. An edition must be available for the initial
+    revision. Visibility flags hide the label and field.
+    Changing a visible field still updates its dependent fields, even if
+    those fields are hidden.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        proxy_info: ProxyInfo | None = None,
+        vendor: str | None = None,
+        model_id: str | None = None,
+        revision: str | None = None,
+        edition: str | None = None,
+        hide_vendor: bool = False,
+        hide_model: bool = False,
+        hide_revision: bool = False,
+        hide_edition: bool = False,
+    ) -> None:
         super().__init__(parent)
+        model = SignerModels.from_id(model_id) if model_id is not None else None
+        if model_id is not None and (model is None or not model.revisions):
+            raise ValueError(f"Unsupported firmware model: {model_id}")
+        if revision is not None and model is None:
+            matches = [m for m in SignerModels.as_list() if any(r.id == revision for r in m.revisions)]
+            if vendor is not None:
+                matches = [m for m in matches if m.brand_name == vendor]
+            if len(matches) != 1:
+                raise ValueError(f"Firmware revision {revision} does not identify a unique model.")
+            model = matches[0]
+        if model is not None and vendor is not None and model.brand_name != vendor:
+            raise ValueError(f"Firmware model {model.id} does not match vendor {vendor}.")
+        if model is not None and revision is not None and revision not in {r.id for r in model.revisions}:
+            raise ValueError(f"Firmware revision {revision} does not match {model.id}.")
+        known_editions = {"multi"} | {item for options in EDITION_OPTIONS.values() for item in options}
+        if edition is not None and edition not in known_editions:
+            raise ValueError(f"Unsupported firmware edition: {edition}")
+        selected_revision = revision or (
+            model.revisions[0].id if model and len(model.revisions) == 1 else None
+        )
+        if (
+            edition is not None
+            and selected_revision
+            and edition not in EDITION_OPTIONS.get(selected_revision, ("multi",))
+        ):
+            raise ValueError(f"Unsupported firmware edition {edition} for {selected_revision}.")
         self.proxy_info = proxy_info
         self.setWindowTitle(self.tr("Latest firmware"))
         self.vendor_combo = QComboBox(self)
@@ -74,6 +120,30 @@ class FirmwareModelDialog(QDialog):
         self.model_combo.currentIndexChanged.connect(self.update_revisions)
         self.revision_combo.currentIndexChanged.connect(self.update_editions)
         self.update_models(self.vendor_combo.currentText())
+        selected_vendor = model.brand_name if model else vendor
+        if selected_vendor is not None:
+            index = self.vendor_combo.findText(selected_vendor)
+            if index < 0:
+                raise ValueError(f"Unsupported firmware vendor: {selected_vendor}")
+            self.vendor_combo.setCurrentIndex(index)
+        if model is not None:
+            self.model_combo.setCurrentIndex(self.model_combo.findData(model.id))
+        if revision is not None:
+            self.revision_combo.setCurrentIndex(self.revision_combo.findData(revision))
+        if edition is not None:
+            index = self.edition_combo.findData(edition)
+            if index < 0:
+                index = self.edition_combo.findText(edition)
+            if index < 0:
+                raise ValueError(f"Firmware edition {edition} is not available for the initial revision.")
+            self.edition_combo.setCurrentIndex(index)
+        for field, hidden in (
+            (self.vendor_combo, hide_vendor),
+            (self.model_combo, hide_model),
+            (self.revision_combo, hide_revision),
+            (self.edition_combo, hide_edition),
+        ):
+            form.setRowVisible(field, not hidden)
 
     def update_models(self, brand: str) -> None:
         self.model_combo.blockSignals(True)
