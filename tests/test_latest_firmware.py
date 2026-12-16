@@ -363,6 +363,13 @@ def test_firmware_dialog_partial_prefills_follow_dependent_choices():
     assert dialog.selected_edition() == "ble"
     dialog.revision_combo.setCurrentIndex(dialog.revision_combo.findData("jade"))
     assert dialog.selected_edition() == "noradio"
+    dialog.set_prefills(model_id="trezor_safe_3", revision="trezor-safe-3-rev-b", edition="bitcoin-only")
+    assert dialog.vendor_combo.currentText() == "Trezor"
+    assert dialog.model_combo.currentData() == "trezor_safe_3"
+    assert dialog.revision_combo.currentData() == "trezor-safe-3-rev-b"
+    assert dialog.selected_edition() == "bitcoin-only"
+    with pytest.raises(ValueError, match="does not match"):
+        dialog.set_prefills(model_id="jade", revision="trezor-safe-3-rev-b")
     dialog.close()
 
     inferred = FirmwareModelDialog(revision="trezor-safe-3-rev-b")
