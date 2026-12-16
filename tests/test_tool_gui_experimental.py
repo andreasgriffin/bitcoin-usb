@@ -16,27 +16,31 @@ def test_firmware_controls_require_experimental_opt_in() -> None:
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": platform}):
             app = QApplication([])
     window = ToolGui(bdk.Network.REGTEST, Mock())
-    checkbox = window.findChild(QCheckBox)
+    firmware_group = next(group for group in window.findChildren(QGroupBox) if group.title() == "Firmware")
+    checkbox = firmware_group.findChild(QCheckBox)
     assert checkbox is not None
-    firmware_group = next(
-        group for group in window.findChildren(QGroupBox) if group.title() == "Firmware (experimental)"
+    buttons = firmware_group.findChildren(QPushButton)
+    button = next(
+        button for button in buttons if button.text() == "Update hardware wallet firmware (experimental)"
     )
-    button = firmware_group.findChild(QPushButton)
-    assert button is not None
+    assert window.firmware_version_button in buttons
+    assert window.latest_firmware_button in buttons
 
     with patch.object(USBGui, "update_firmware") as update_firmware:
         assert not checkbox.isChecked()
-        assert not firmware_group.isEnabled()
+        assert not button.isEnabled()
+        assert window.firmware_version_button.isEnabled()
+        assert window.latest_firmware_button.isEnabled()
         button.click()
         update_firmware.assert_not_called()
 
         checkbox.click()
-        assert firmware_group.isEnabled()
+        assert button.isEnabled()
         button.click()
         update_firmware.assert_called_once_with(window)
 
         checkbox.click()
-        assert not firmware_group.isEnabled()
+        assert not button.isEnabled()
         button.click()
         update_firmware.assert_called_once_with(window)
 

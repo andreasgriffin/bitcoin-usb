@@ -38,9 +38,29 @@ from bitcoin_usb.usb_gui import USBGui
 
 
 class FirmwareModelDialog(QDialog):
-    """Select a signer, hardware revision, and firmware edition."""
+    """Select a signer, hardware revision, and firmware edition.
 
-    def __init__(self, parent: QWidget | None = None, proxy_info: ProxyInfo | None = None) -> None:
+    Prefills use a vendor name, signer model ID, revision ID, and edition as
+    accepted by latest_version. A model implies its vendor; an unambiguous
+    revision implies its model. An edition must be available for the initial
+    revision. Visibility flags hide the label and field.
+    Changing a visible field still updates its dependent fields, even if
+    those fields are hidden.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        proxy_info: ProxyInfo | None = None,
+        vendor: str | None = None,
+        model_id: str | None = None,
+        revision: str | None = None,
+        edition: str | None = None,
+        hide_vendor: bool = False,
+        hide_model: bool = False,
+        hide_revision: bool = False,
+        hide_edition: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.proxy_info = proxy_info
         self.setWindowTitle(self.tr("Latest firmware"))
@@ -74,6 +94,66 @@ class FirmwareModelDialog(QDialog):
         self.model_combo.currentIndexChanged.connect(self.update_revisions)
         self.revision_combo.currentIndexChanged.connect(self.update_editions)
         self.update_models(self.vendor_combo.currentText())
+        self.set_prefills(vendor, model_id, revision, edition)
+        for field, hidden in (
+            (self.vendor_combo, hide_vendor),
+            (self.model_combo, hide_model),
+            (self.revision_combo, hide_revision),
+            (self.edition_combo, hide_edition),
+        ):
+            form.setRowVisible(field, not hidden)
+
+    def set_prefills(
+        self,
+        vendor: str | None = None,
+        model_id: str | None = None,
+        revision: str | None = None,
+        edition: str | None = None,
+    ) -> None:
+        """Validate and apply any known firmware selections."""
+        model = SignerModels.from_id(model_id) if model_id is not None else None
+        if model_id is not None and (model is None or not model.revisions):
+            raise ValueError(f"Unsupported firmware model: {model_id}")
+        if revision is not None and model is None:
+            matches = [m for m in SignerModels.as_list() if any(r.id == revision for r in m.revisions)]
+            if vendor is not None:
+                matches = [m for m in matches if m.brand_name == vendor]
+            if len(matches) != 1:
+                raise ValueError(f"Firmware revision {revision} does not identify a unique model.")
+            model = matches[0]
+        if model is not None and vendor is not None and model.brand_name != vendor:
+            raise ValueError(f"Firmware model {model.id} does not match vendor {vendor}.")
+        if model is not None and revision is not None and revision not in {r.id for r in model.revisions}:
+            raise ValueError(f"Firmware revision {revision} does not match {model.id}.")
+        known_editions = {"multi"} | {item for options in EDITION_OPTIONS.values() for item in options}
+        if edition is not None and edition not in known_editions:
+            raise ValueError(f"Unsupported firmware edition: {edition}")
+        selected_revision = revision or (
+            model.revisions[0].id if model and len(model.revisions) == 1 else None
+        )
+        if (
+            edition is not None
+            and selected_revision
+            and edition not in EDITION_OPTIONS.get(selected_revision, ("multi",))
+        ):
+            raise ValueError(f"Unsupported firmware edition {edition} for {selected_revision}.")
+        selected_vendor = model.brand_name if model else vendor
+        if selected_vendor is not None:
+            index = self.vendor_combo.findText(selected_vendor)
+            if index < 0:
+                raise ValueError(f"Unsupported firmware vendor: {selected_vendor}")
+            self.vendor_combo.setCurrentIndex(index)
+        if model is not None:
+            self.model_combo.setCurrentIndex(self.model_combo.findData(model.id))
+        if revision is not None:
+            self.revision_combo.setCurrentIndex(self.revision_combo.findData(revision))
+        if edition is not None:
+            index = self.edition_combo.findData(edition)
+            if index < 0:
+                index = self.edition_combo.findText(edition)
+            if index < 0:
+                raise ValueError(f"Firmware edition {edition} is not available for the initial revision.")
+            self.edition_combo.setCurrentIndex(index)
 
     def update_models(self, brand: str) -> None:
         self.model_combo.blockSignals(True)
@@ -259,29 +339,39 @@ class ToolGui(QMainWindow):
 
         device_tab = QWidget()
         device_layout = QVBoxLayout(device_tab)
-        version_group = QGroupBox(self.tr("Firmware version"), device_tab)
-        version_layout = QVBoxLayout(version_group)
+        firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
+        firmware_layout = QVBoxLayout(firmware_group)
         version_description = QLabel(
-            self.tr(
-                "Supported over USB: BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
-            ),
-            version_group,
+            self.tr("Supported: BitBox02, Coldcard, Jade, KeepKey, Trezor Model T and Safe."),
+            firmware_group,
         )
         version_description.setWordWrap(True)
-        version_layout.addWidget(version_description)
+        firmware_layout.addWidget(version_description)
         version_buttons = QHBoxLayout()
         self.firmware_version_button = SpinningButton(
             text=self.tr("Show firmware version"),
             signal_stop_spinning=self.usb.signal_end_hwi_blocker,
-            parent=version_group,
+            parent=firmware_group,
         )
         self.firmware_version_button.clicked.connect(self.show_firmware_version)
         version_buttons.addWidget(self.firmware_version_button)
-        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), version_group)
+        self.latest_firmware_button = QPushButton(self.tr("Check latest firmware"), firmware_group)
         self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
         version_buttons.addWidget(self.latest_firmware_button)
-        version_layout.addLayout(version_buttons)
-        device_layout.addWidget(version_group)
+        firmware_layout.addLayout(version_buttons)
+        experimental_checkbox = QCheckBox(self.tr("Enable experimental firmware updates"), firmware_group)
+        firmware_layout.addWidget(experimental_checkbox)
+        firmware_description = QLabel(supported_devices_text(), firmware_group)
+        firmware_description.setWordWrap(True)
+        firmware_layout.addWidget(firmware_description)
+        firmware_button = QPushButton(
+            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
+        )
+        firmware_button.setEnabled(False)
+        experimental_checkbox.toggled.connect(firmware_button.setEnabled)
+        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
+        firmware_layout.addWidget(firmware_button)
+        device_layout.addWidget(firmware_group)
 
         recovery_group = QGroupBox(self.tr("Recovery"), device_tab)
         recovery_layout = QVBoxLayout(recovery_group)
@@ -325,21 +415,6 @@ class ToolGui(QMainWindow):
             self.udev_button.clicked.connect(self.install_udev)
             system_layout.addWidget(self.udev_button)
             device_layout.addWidget(system_group)
-        experimental_checkbox = QCheckBox(self.tr("Activate experimental features"), device_tab)
-        device_layout.addWidget(experimental_checkbox)
-        firmware_group = QGroupBox(self.tr("Firmware (experimental)"), device_tab)
-        firmware_group.setEnabled(False)
-        experimental_checkbox.toggled.connect(firmware_group.setEnabled)
-        firmware_layout = QVBoxLayout(firmware_group)
-        firmware_description = QLabel(supported_devices_text(), firmware_group)
-        firmware_description.setWordWrap(True)
-        firmware_layout.addWidget(firmware_description)
-        firmware_button = QPushButton(
-            self.tr("Update hardware wallet firmware (experimental)"), firmware_group
-        )
-        firmware_button.clicked.connect(lambda: self.usb.update_firmware(self))
-        firmware_layout.addWidget(firmware_button)
-        device_layout.addWidget(firmware_group)
         device_layout.addStretch()
         tab_widget.addTab(device_tab, self.tr("Device"))
 
