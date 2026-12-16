@@ -15,6 +15,16 @@ from bitcoin_safe_lib.proxy_info import ProxyInfo
 
 from bitcoin_usb.signer_models import SignerModels
 
+from .capabilities import FirmwareAction, supported_model_ids
+from .catalog import (
+    BITBOX_MODELS,
+    EDITION_OPTIONS,
+    GITHUB_MODELS,
+    JADE_BOARDS,
+    MANUAL_MODELS,
+    TREZOR_MODELS,
+)
+from .catalog import SUPPORTED_MODELS as SUPPORTED_MODELS
 from .core import Downloader, download, version
 
 
@@ -34,47 +44,6 @@ class LedgerFirmwareCheckRequired(ValueError):
             "Ledger firmware versions must be checked in Ledger Wallet or its release notes: "
             + self.source_url
         )
-
-
-# Keys are explicit so that callers cannot accidentally mix hardware or editions.
-GITHUB_MODELS = {
-    "passport-core": "Foundation-Devices/passport2",
-    "passport-prime": "Foundation-Devices/KeyOS-Releases",
-    "keystone-3": "KeystoneHQ/keystone3-firmware",
-    "specter-diy": "cryptoadvance/specter-diy",
-    "seedsigner": "SeedSigner/seedsigner",
-    "krux": "selfcustody/krux",
-    "metrovault": "gorunjinian/MetroVault",
-    "keycard-shell": "keycard-tech/keycard-shell",
-}
-TREZOR_MODELS = {
-    "trezor-one": "t1b1",
-    "trezor-model-t": "t2t1",
-    "trezor-safe-3-rev-a": "t2b1",
-    "trezor-safe-3-rev-b": "t3b1",
-    "trezor-safe-5": "t3t1",
-    "trezor-safe-7": "t3w1",
-}
-JADE_BOARDS = {"jade": "jade", "jade-1.1": "jade1.1", "jade-plus": "jade2.0", "jade-2.0c": "jade2.0c"}
-BITBOX_MODELS = {"bitbox02": "bitbox02", "bitbox02-nova": "bitbox02nova"}
-EDITION_OPTIONS: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(TREZOR_MODELS, ("multi", "bitcoin-only")),
-    **dict.fromkeys(BITBOX_MODELS, ("multi", "bitcoin-only")),
-    **dict.fromkeys(JADE_BOARDS, ("noradio", "ble")),
-    "keycard-shell": ("multi", "bitcoin-only"),
-    "keystone-3": ("multi", "bitcoin-only", "cypherpunk"),
-}
-MANUAL_MODELS = ("ledger-nano-s", "ledger-nano-s-plus", "ledger-nano-x", "ledger-flex")
-SUPPORTED_MODELS = (
-    tuple(GITHUB_MODELS)
-    + tuple(TREZOR_MODELS)
-    + tuple(JADE_BOARDS)
-    + tuple(BITBOX_MODELS)
-    + (
-        "coldcard-mk4-mk5",
-        "coldcard-q",
-    )
-)
 
 
 def trezor_release(releases: list[dict[str, Any]], bitcoin_only: bool) -> tuple[dict[str, Any], str]:
@@ -240,10 +209,6 @@ def _latest_for_revision(
     configuration (e.g. 'noradio' or 'ble'); Keycard Shell: 'multi' or
     'bitcoin-only'. Other devices use the default edition.
     """
-    if edition not in EDITION_OPTIONS.get(model, ("multi",)):
-        raise ValueError(f"Unsupported firmware edition '{edition}' for {model}.")
-    if model in MANUAL_MODELS:
-        raise LedgerFirmwareCheckRequired()
     fetch = downloader or download
     if model in GITHUB_MODELS:
         repo = GITHUB_MODELS[model]
@@ -313,4 +278,10 @@ def latest_version(
         revision = model.revisions[0].id
     if revision not in {item.id for item in model.revisions}:
         raise ValueError(f"Firmware revision {revision} does not match {model_id}.")
+    if edition not in EDITION_OPTIONS.get(revision, ("multi",)):
+        raise ValueError(f"Unsupported firmware edition '{edition}' for {revision}.")
+    if revision in MANUAL_MODELS:
+        raise LedgerFirmwareCheckRequired()
+    if model_id not in supported_model_ids(FirmwareAction.LATEST_VERSION):
+        raise ValueError(f"Firmware lookup is not supported for model: {model_id}")
     return _latest_for_revision(revision, edition, proxy_info, downloader)
