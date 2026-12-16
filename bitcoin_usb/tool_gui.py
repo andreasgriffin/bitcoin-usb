@@ -342,9 +342,7 @@ class ToolGui(QMainWindow):
         firmware_group = QGroupBox(self.tr("Firmware"), device_tab)
         firmware_layout = QVBoxLayout(firmware_group)
         version_description = QLabel(
-            self.tr(
-                "Supported over USB: BitBox02, Coldcard, Jade, KeepKey and Trezor Model T and Safe models."
-            ),
+            self.tr("Supported: BitBox02, Coldcard, Jade, KeepKey, Trezor Model T and Safe."),
             firmware_group,
         )
         version_description.setWordWrap(True)
@@ -361,11 +359,11 @@ class ToolGui(QMainWindow):
         self.latest_firmware_button.clicked.connect(self.show_latest_firmware)
         version_buttons.addWidget(self.latest_firmware_button)
         firmware_layout.addLayout(version_buttons)
+        experimental_checkbox = QCheckBox(self.tr("Enable experimental firmware updates"), firmware_group)
+        firmware_layout.addWidget(experimental_checkbox)
         firmware_description = QLabel(supported_devices_text(), firmware_group)
         firmware_description.setWordWrap(True)
         firmware_layout.addWidget(firmware_description)
-        experimental_checkbox = QCheckBox(self.tr("Enable experimental firmware updates"), firmware_group)
-        firmware_layout.addWidget(experimental_checkbox)
         firmware_button = QPushButton(
             self.tr("Update hardware wallet firmware (experimental)"), firmware_group
         )
