@@ -48,7 +48,7 @@ def _download_with_events(
 def supported_devices_text() -> str:
     return QCoreApplication.translate(
         "FirmwareDialog",
-        "Supported: Trezor Model T and Safe; Jade Classic, Plus and Core; BitBox02 and Nova.",
+        "Supported over USB: Trezor Model T and Safe; Jade Classic, Plus and Core; BitBox02 and Nova.",
     )
 
 
