@@ -237,36 +237,33 @@ def _latest_for_revision(
             def matches(release: dict[str, Any]) -> bool:
                 return True
 
-        return LatestFirmware(_github_release(releases, matches), f"https://github.com/{repo}/releases")
+        page = (
+            "https://keyst.one/firmware" if model == "keystone-3" else f"https://github.com/{repo}/releases"
+        )
+        return LatestFirmware(_github_release(releases, matches), page)
     if model in TREZOR_MODELS:
         url = f"https://data.trezor.io/firmware/{TREZOR_MODELS[model]}/releases.json"
         releases = json.loads(fetch(url, "data.trezor.io", proxy_info=proxy_info))
-        release, target = trezor_release(releases, edition == "bitcoin-only")
-        path = release["url_bitcoinonly" if edition == "bitcoin-only" else "url"]
-        if not isinstance(path, str) or not re.fullmatch(
-            rf"data/firmware/{re.escape(TREZOR_MODELS[model])}/[A-Za-z0-9_.-]+", path
-        ):
-            raise ValueError("Unexpected Trezor firmware path.")
-        return LatestFirmware(target, "https://data.trezor.io/" + path.removeprefix("data/"))
+        _, target = trezor_release(releases, edition == "bitcoin-only")
+        return LatestFirmware(
+            target, f"https://github.com/trezor/data/tree/master/firmware/{TREZOR_MODELS[model]}"
+        )
     if model in JADE_BOARDS:
         root = f"https://jadefw.blockstream.com/bin/{JADE_BOARDS[model]}"
         index = json.loads(fetch(root + "/index.json", "jadefw.blockstream.com", proxy_info=proxy_info))
-        release = jade_release(index, edition)
-        filename = release["filename"]
-        if (
-            not isinstance(filename, str)
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+", filename)
-            or filename in {".", ".."}
-        ):
-            raise ValueError("Unexpected Jade firmware filename.")
-        return LatestFirmware(release["version"], root + "/" + filename)
+        page = "download.html" if model == "jade-plus" else "fwupgrade.html"
+        return LatestFirmware(
+            jade_release(index, edition)["version"], f"https://jadefw.blockstream.com/upgrade/{page}"
+        )
     if model in BITBOX_MODELS:
         url = "https://api.github.com/repos/BitBoxSwiss/bitbox02-firmware/releases?per_page=100"
         releases = json.loads(fetch(url, "api.github.com", proxy_info=proxy_info))
-        target, firmware_url, _ = bitbox_release(
+        target, _, _ = bitbox_release(
             releases, "btconly" if edition == "bitcoin-only" else "multi", BITBOX_MODELS[model]
         )
-        return LatestFirmware(target, firmware_url)
+        return LatestFirmware(
+            target, f"https://github.com/BitBoxSwiss/bitbox02-firmware/releases/tag/firmware/v{target}"
+        )
     if model in {"coldcard-mk4-mk5", "coldcard-q"}:
         url = "https://coldcard.com/downloads"
         return LatestFirmware(

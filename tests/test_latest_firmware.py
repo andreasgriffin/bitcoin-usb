@@ -41,7 +41,7 @@ def test_trezor_edition_and_model_are_selected_independently():
         "trezor_safe_3", "bitcoin-only", downloader=fetch, revision="trezor-safe-3-rev-b"
     )
     assert result.version == "2.8.0"
-    assert result.source_url == "https://data.trezor.io/firmware/t3b1/btc-2.8.0.bin"
+    assert result.source_url == "https://github.com/trezor/data/tree/master/firmware/t3b1"
     assert "/t3b1/" in fetch.call_args.args[0]
     fetch = downloader([{"version": [2, 9, 0], "url": "data/firmware/t2b1/multi-2.9.0.bin"}])
     assert (
@@ -63,8 +63,8 @@ def test_jade_uses_matching_board_and_configuration():
     )
     result = latest.latest_version("jade_plus", "noradio", downloader=fetch)
     assert result.version == "1.0.10"
-    assert result.source_url == "https://jadefw.blockstream.com/bin/jade2.0/1.0.10_noradio.bin"
-    assert latest.latest_version("jade_plus", "ble", downloader=fetch).source_url.endswith("/1.0.12_ble.bin")
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/download.html"
+    assert latest.latest_version("jade_plus", "ble", downloader=fetch).source_url == result.source_url
     assert "/jade2.0/" in fetch.call_args.args[0]
     with pytest.raises(ValueError, match="edition"):
         latest.latest_version("jade_plus", downloader=fetch)
@@ -85,18 +85,29 @@ def test_bitbox_looks_for_model_and_edition_assets():
     )
     result = latest.latest_version("bitbox02_nova", "bitcoin-only", downloader=fetch)
     assert result.version == "9.9.0"
-    assert result.source_url.endswith("/firmware-bitbox02nova-btconly.v9.9.0.signed.bin")
+    assert (
+        result.source_url == "https://github.com/BitBoxSwiss/bitbox02-firmware/releases/tag/firmware/v9.9.0"
+    )
     with pytest.raises(RuntimeError, match="No official"):
         latest.latest_version("bitbox02_nova", "multi", downloader=fetch)
 
 
-def test_rejects_untrusted_firmware_paths():
+def test_download_pages_do_not_use_untrusted_firmware_paths():
     jade = {"stable": {"full": [{"config": "ble", "version": "1.0.0", "filename": "../other.bin"}]}}
-    with pytest.raises(ValueError, match="filename"):
-        latest.latest_version("jade_plus", "ble", downloader=downloader(jade))
+    result = latest.latest_version("jade_plus", "ble", downloader=downloader(jade))
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/download.html"
     trezor = [{"version": [2, 9, 0], "url": "https://example.com/firmware.bin"}]
-    with pytest.raises(ValueError, match="path"):
-        latest.latest_version("trezor_safe_3", downloader=downloader(trezor), revision="trezor-safe-3-rev-b")
+    result = latest.latest_version(
+        "trezor_safe_3", downloader=downloader(trezor), revision="trezor-safe-3-rev-b"
+    )
+    assert result.source_url == "https://github.com/trezor/data/tree/master/firmware/t3b1"
+
+
+@pytest.mark.parametrize("model,revision", [("jade", "jade"), ("jade", "jade-1.1"), ("jade_core", None)])
+def test_other_jade_models_link_to_web_updater(model, revision):
+    index = {"stable": {"full": [{"config": "noradio", "version": "1.0.0"}]}}
+    result = latest.latest_version(model, "noradio", downloader=downloader(index), revision=revision)
+    assert result.source_url == "https://jadefw.blockstream.com/upgrade/fwupgrade.html"
 
 
 def test_keystone_filters_for_edition_checksum():
@@ -115,6 +126,10 @@ def test_keystone_filters_for_edition_checksum():
     )
     assert (
         latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").version == "4.0.0"
+    )
+    assert (
+        latest.latest_version("keystone", "multi", downloader=fetch, revision="keystone-3").source_url
+        == "https://keyst.one/firmware"
     )
 
 
