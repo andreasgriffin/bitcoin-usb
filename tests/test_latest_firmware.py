@@ -189,6 +189,7 @@ def test_keystone_headings_end_at_parent_or_equal_heading_and_ignore_code_fences
         ("passport", "v2.3.5-passport.bin", "v2.3.6-founders-passport.bin"),
         ("specterdiy", "specter_upgrade_v2.3.5.bin", "specter_upgrade_unsigned_v2.3.6.bin"),
         ("seedsigner", "seedsigner_os.2.3.5.pi0.img", "seedsigner.2.3.6.sha256.txt"),
+        ("goldfish", "firmware.uf2", "camdump.uf2"),
         ("krux", "krux-v2.3.5.zip", "krux-v2.3.6.zip.sig"),
         ("metrovault", "MetroVault-2.3.5-release.apk", "MetroVault-2.3.6-release.apk.sig"),
     ],
@@ -207,6 +208,24 @@ def test_github_firmware_assets_are_required_for_supported_models(signer, availa
 def test_passport_prime_does_not_require_github_assets():
     releases = [{"tag_name": "1.3.1", "assets": []}]
     assert latest.latest_version("passport_prime", downloader=downloader(releases)).version == "1.3.1"
+
+
+def test_goldfish_firmware_lookup_ignores_companion_and_unstable_releases():
+    releases = [
+        {"tag_name": "dove-v9.0.0", "assets": [{"name": "firmware.uf2"}]},
+        {"tag_name": "v0.7.0", "prerelease": True, "assets": [{"name": "firmware.uf2"}]},
+        {"tag_name": "v0.6.0", "draft": True, "assets": [{"name": "firmware.uf2"}]},
+        {"tag_name": "v0.5.2", "assets": [{"name": "firmware.uf2"}]},
+        {"tag_name": "v0.4.0", "assets": [{"name": "firmware.uf2"}]},
+    ]
+    fetch = downloader(releases)
+    result = latest.latest_version("goldfish", downloader=fetch)
+    assert result.version == "0.5.2"
+    assert result.source_url == "https://github.com/getAlby/goldfish/releases"
+    assert fetch.call_args.args[:2] == (
+        "https://api.github.com/repos/getAlby/goldfish/releases?per_page=100",
+        "api.github.com",
+    )
 
 
 def test_keycard_selects_edition_assets():
@@ -334,6 +353,9 @@ def test_firmware_dialog_updates_choices():
     dialog.vendor_combo.setCurrentText("SeedSigner")
     assert not dialog.edition_combo.isEnabled()
     assert dialog.selected_edition() == "multi"
+    dialog.vendor_combo.setCurrentText("Goldfish")
+    assert dialog.model_combo.currentData() == "goldfish"
+    assert dialog.check_button.isEnabled()
     dialog.close()
     assert app is QApplication.instance()
 

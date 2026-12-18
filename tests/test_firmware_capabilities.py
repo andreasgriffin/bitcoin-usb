@@ -53,6 +53,7 @@ from bitcoin_usb.signer_models import SignerModels
                 "bitbox02_nova",
                 "coldcard",
                 "coldcard_mk5",
+                "goldfish",
                 "jade",
                 "jade_core",
                 "jade_plus",

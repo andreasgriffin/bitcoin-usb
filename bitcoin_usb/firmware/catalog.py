@@ -7,6 +7,7 @@ GITHUB_MODELS = {
     "keystone-3": "KeystoneHQ/keystone3-firmware",
     "specter-diy": "cryptoadvance/specter-diy",
     "seedsigner": "SeedSigner/seedsigner",
+    "goldfish": "getAlby/goldfish",
     "krux": "selfcustody/krux",
     "metrovault": "gorunjinian/MetroVault",
     "keycard-shell": "keycard-tech/keycard-shell",
