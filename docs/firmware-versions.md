@@ -36,13 +36,13 @@ Supported sources are Trezor's release metadata (including both Safe 3 hardware
 revisions), Blockstream's board/configuration-specific Jade index, BitBox's
 model/edition release assets, COLDCARD's current standard Mk4/Mk5 and Q
 releases, and official GitHub releases for Passport Core, Passport Prime,
-Keystone 3, Specter DIY / Shield, SeedSigner, Krux, MetroVault and Keycard Shell.
+Keystone 3, Specter DIY / Shield, SeedSigner, Goldfish, Krux, MetroVault and Keycard Shell.
 Jade requires the exact configuration (`noradio` or `ble`); the Trezor and
 BitBox editions are `multi` and `bitcoin-only`. Keystone 3 additionally supports
 `cypherpunk`, and only releases listing a checksum for the requested edition
 are considered. Keycard Shell's editions are selected from published firmware
 assets. Single-stream models use the default `multi` edition; unsupported editions
-are rejected before any network request. Passport Core, Specter DIY, SeedSigner, Krux and MetroVault releases
+are rejected before any network request. Passport Core, Specter DIY, SeedSigner, Goldfish, Krux and MetroVault releases
 must include the corresponding firmware asset. Passport Prime publishes some
 releases outside GitHub, so those releases do not require a GitHub asset. GitHub
 results cover the latest 100 releases. When metadata cannot be interpreted, the

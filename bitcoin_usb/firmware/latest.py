@@ -191,6 +191,7 @@ def _github_has_firmware_asset(release: dict[str, Any], model: str) -> bool:
         "passport-core": rf"{re.escape(tag)}-passport\.bin",
         "specter-diy": rf"specter_upgrade_{re.escape(tag)}\.bin",
         "seedsigner": rf"seedsigner_os\.{re.escape(release_version)}\.[A-Za-z0-9_-]+\.img",
+        "goldfish": r"firmware\.uf2",
         "krux": rf"krux-{re.escape(tag)}\.zip",
         "metrovault": rf"MetroVault-{re.escape(release_version)}-release\.apk",
     }
@@ -227,7 +228,7 @@ def _latest_for_revision(
 
             def matches(release: dict[str, Any]) -> bool:
                 return _keystone_has_edition(release, edition)
-        elif model in {"passport-core", "specter-diy", "seedsigner", "krux", "metrovault"}:
+        elif model in {"passport-core", "specter-diy", "seedsigner", "goldfish", "krux", "metrovault"}:
 
             def matches(release: dict[str, Any]) -> bool:
                 return _github_has_firmware_asset(release, model)

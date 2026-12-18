@@ -65,6 +65,7 @@ class SignerModels:
     ledger_x = _model("ledger_x", "Ledger", "X", "ledger-nano-x")
     specterdiy = _model("specterdiy", "Specter", "Specter-DIY", "specter-diy")
     seedsigner = _model("seedsigner", "SeedSigner", "SeedSigner", "seedsigner")
+    goldfish = _model("goldfish", "Goldfish", "Goldfish", "goldfish")
     krux_diy = _model("krux", "Krux", "Krux DIY", "krux")
     keycard_shell = _model("keycard_shell", "Keycard", "Shell", "keycard-shell")
     coldcard = _model("coldcard", "Coinkite", "Coldcard-Mk4", "coldcard-mk4-mk5")
